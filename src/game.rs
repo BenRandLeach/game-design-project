@@ -395,6 +395,29 @@ fn moneyDouble(
     }
 }
 
+fn attackDouble(
+    mut commands: Commands,
+    keyboard_input: Res<ButtonInput<KeyCode>>,
+    client_data: Res<ClientInput>,
+    mut p1Powers:ResMut<Player1PowerUp>,
+    mut p2Powers:ResMut<Player2PowerUp>,
+)
+{
+    if client_data.input != b'Y' {
+        return;
+    }
+    if client_data.player==1 && p1Powers.attackSpeedPowerUpUsed==false{
+        p1Powers.attackSpeedPowerUp=true;
+        p1Powers.attackSpeedPowerUpUsed=true;
+        p1Powers.attackTimer=20.0;
+    }
+    if client_data.player==2 && p2Powers.attackSpeedPowerUpUsed==false{
+        p2Powers.attackSpeedPowerUp=true;
+        p2Powers.attackSpeedPowerUpUsed=true;
+        p2Powers.attackTimer=20.0;
+    }
+}
+
 fn toggle_shop(
     mut commands: Commands,
     asset_server: Res<AssetServer>,

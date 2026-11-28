@@ -42,6 +42,7 @@ pub struct Player1PowerUp {
     pub moneyTimer: f32,
     pub attackSpeedPowerUp: bool,
     pub attackSpeedPowerUpUsed: bool,
+    pub attackTimer: f32,
 }
 
 #[derive(Resource, Default)]
@@ -51,6 +52,7 @@ pub struct Player2PowerUp {
     pub moneyTimer: f32,
     pub attackSpeedPowerUp: bool,
     pub attackSpeedPowerUpUsed: bool,
+    pub attackTimer: f32,
 }
 #[derive(Resource)]
 pub struct IsHost;
@@ -96,6 +98,20 @@ impl Plugin for ServerPlugin {
             .add_systems(
                 FixedUpdate,
                 turnOffP2MoneyPower.run_if(
+                    resource_exists::<ServerSocket>
+                    .and_then(check_if_players_exist)
+                ),
+            )
+            .add_systems(
+                FixedUpdate,
+                turnOffP1AttackPower.run_if(
+                    resource_exists::<ServerSocket>
+                    .and_then(check_if_players_exist)
+                ),
+            )
+            .add_systems(
+                FixedUpdate,
+                turnOffP2AttackPower.run_if(
                     resource_exists::<ServerSocket>
                     .and_then(check_if_players_exist)
                 ),
@@ -157,6 +173,31 @@ fn turnOffP2MoneyPower(mut p2Power:ResMut<Player2PowerUp>)
         if p2Power.moneyTimer<0.0
         {
             p2Power.moneyPowerUp=false;
+        }
+    }
+}
+
+fn turnOffP1AttackPower(mut p1Power:ResMut<Player1PowerUp>)
+{
+    if p1Power.attackSpeedPowerUp==true
+    {
+        p1Power.attackTimer-=0.0156;
+        if p1Power.attackTimer<0.0
+        {
+            p1Power.attackSpeedPowerUp=false;
+        }
+    }
+    
+}
+
+fn turnOffP2AttackPower(mut p2Power:ResMut<Player2PowerUp>)
+{
+    if p2Power.attackSpeedPowerUp==true
+    {
+        p2Power.attackTimer-=0.0156;
+        if p2Power.attackTimer<0.0
+        {
+            p2Power.attackSpeedPowerUp=false;
         }
     }
 }
