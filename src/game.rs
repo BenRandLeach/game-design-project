@@ -687,7 +687,7 @@ fn start_music(mut commands: Commands, asset_server: Res<AssetServer>) {
 
 fn mute_music(keys: Res<ButtonInput<KeyCode>>, music: Query<&AudioSink, With<BackgroundMusic>>) {
     if(keys.just_pressed(KeyCode::KeyK)) {
-        if let Ok(sink) = music.single() {
+        if let Ok(sink) = music.single() { // if music was successfully retrieved from query
             sink.toggle_playback();
         }
     }
