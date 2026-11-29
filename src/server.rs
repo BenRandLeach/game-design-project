@@ -1,6 +1,7 @@
 use crate::client::{SendButton, statusText};
-use crate::game::{Ammo, BANK_INCOME_PER_SEC, BankBlock, BeingPlaced, Block, BlockId, Slingshot,Stone};
+use crate::game::{Ammo, BANK_INCOME_PER_SEC, BankBlock, BeingPlaced, Block, BlockId, Slingshot, Stone, BulletBill};
 use crate::{GameState, server};
+use crate::physics::ExplosionAnimation;
 use bevy::{prelude::*, transform};
 use std::collections::VecDeque;
 use std::{
@@ -406,11 +407,13 @@ fn do_send_blockpos(
             Has<Slingshot>,
             Has<Ammo>,
             Has<Stone>,
+            Has<BulletBill>,
+            Has<ExplosionAnimation>,
         ),
         With<Block>,
     >,
 ) {
-    for (id, transform, bank, slingshot, ammo,stone) in &blocks {
+    for (id, transform, bank, slingshot, ammo, stone, bullet_bill, exploded) in &blocks {
         // Kind tells clients which sprite to draw: 0 wood, 1 bank, 2 cannon, 3 cannonball
         let kind = if bank {
             1
@@ -420,13 +423,15 @@ fn do_send_blockpos(
             3
         } else if stone{
             4
-        } 
-        else {
+        } else if bullet_bill{
+            5
+        } else {
             0
         };
         let pos = transform.translation;
         let rot = transform.rotation.to_scaled_axis().z;
-        let msg = format!("{},{},{},{},{}", id.0, pos.x, pos.y, rot, kind);
+        let exploded = if exploded { 1 } else { 0 };
+        let msg = format!("{},{},{},{},{},{}", id.0, pos.x, pos.y, rot, kind, exploded);
         let bytes = msg.as_bytes();
         if let Some(addr) = player1.0 {
             if let Err(e) = server.socket.send_to(bytes, addr) {

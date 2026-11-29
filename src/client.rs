@@ -2,6 +2,7 @@ use crate::GameState;
 
 use crate::game::BlockId;
 use crate::server::{IsHost, server_listener};
+use crate::physics::ExplosionAnimation;
 use bevy::prelude::*;
 use bevy::{color::palettes::css::DARK_BLUE, window::WindowEvent::PanGesture};
 use std::{
@@ -41,6 +42,10 @@ impl Plugin for ClientPlugin {
                 // Not FixedUpdate: a frame can run 0 or 2 ticks, which drops or doubles key presses
                 Update,
                 do_send_button.run_if(resource_exists::<ClientSocket>),
+            )
+            .add_systems(
+                Update, 
+                crate::physics::animate_explosions
             )
             .add_systems(
                 FixedUpdate,
@@ -260,7 +265,14 @@ pub fn client_listener(
     mut status: Query<&mut Text, With<statusText>>,
     mut input: ResMut<ServerInput>,
     asset_server: Res<AssetServer>,
-    mut blocks: Query<(&BlockId, &mut Transform, Option<&mut LastSeen>)>,
+    mut blocks: Query<(
+    Entity,
+    &BlockId,
+    &mut Transform,
+    &mut Sprite,
+    Option<&mut LastSeen>,
+    Has<ExplosionAnimation>,
+    )>,
     mut p1: ResMut<Client1Money>,
     mut p2: ResMut<Client2Money>,
     is_host: Option<Res<IsHost>>,
@@ -306,9 +318,15 @@ pub fn client_listener(
 
                     let (Some(id_s), Some(x_s), Some(y_s), Some(rot_s)) =
                         (parts.next(), parts.next(), parts.next(), parts.next())
-                    else {
-                        continue;
-                    };
+                    else { continue; };
+
+                    let kind = parts.next()
+                        .and_then(|k| k.trim().parse::<u8>().ok())
+                        .unwrap_or(0);
+
+                    let exploded = parts.next()
+                        .and_then(|e| e.trim().parse::<u8>().ok())
+                        .unwrap_or(0) == 1;
 
                     let (Ok(id), Ok(x), Ok(y), Ok(rot)) = (
                         id_s.trim().parse::<u32>(),
@@ -320,22 +338,34 @@ pub fn client_listener(
                     };
                     
                     // Optional 5th field: 0 wood, 1 bank, 2 cannon, 3 cannonball
-                    let kind = parts
+                    /*let kind = parts
                         .next()
                         .and_then(|k| k.trim().parse::<u8>().ok())
-                        .unwrap_or(0);
+                        .unwrap_or(0);*/
                     //print!("{}",kind);
                     let now = time.elapsed_secs();
 
                     let mut found = false;
-                    for (bid, mut transform, seen) in &mut blocks {
+
+                    for (entity, bid, mut transform, mut sprite, seen, has_animation) in &mut blocks {
                         if bid.0 == id {
                             transform.translation.x = x;
                             transform.translation.y = y;
                             transform.rotation = Quat::from_rotation_z(rot);
+
                             if let Some(mut seen) = seen {
                                 seen.0 = now;
                             }
+
+                            if exploded && !has_animation {
+                                sprite.image = asset_server.load("MPExplosion1.png");
+
+                                commands.entity(entity).insert(ExplosionAnimation {
+                                    timer: Timer::from_seconds(0.1, TimerMode::Repeating),
+                                    frame: 0,
+                                });
+                            }
+
                             found = true;
                             break;
                         }
@@ -349,7 +379,8 @@ pub fn client_listener(
                             ),
                             2 => ("MPCannon.png", None),
                             3 => ("cannonball2.png", Some(crate::game::CANNONBALL_SPRITE_SIZE)),
-                            4 =>("StoneBlock.png",None),
+                            4 => ("StoneBlock.png",None),
+                            5 => ("MPBulletBill.png", None),
                             _ => ("MPWoodB.png", None),
                         };
                         commands.spawn((

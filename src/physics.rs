@@ -2,6 +2,7 @@ use crate::client::ServerInput;
 use crate::client::client_listener;
 use crate::client::stop_server_input;
 use crate::game::Ammo;
+use crate::game::BulletBill;
 use crate::game::BankBlock;
 use crate::game::BeingPlaced;
 use crate::game::Block;
@@ -52,6 +53,12 @@ pub struct Obb {
 }
 
 #[derive(Component)]
+pub struct ExplosionAnimation {
+    pub timer: Timer,
+    pub frame: usize,
+}
+
+#[derive(Component)]
 pub struct StaticBody;
 
 #[derive(Component, Deref, DerefMut, Default)]
@@ -72,6 +79,7 @@ impl Plugin for PhysicsPlugin {
                 bound_placement,
                 rotate_block,
                 remove_lost_entities,
+                animate_explosions,
             )
                 .chain()
                 // Read this tick's network input, so every copy of it arrives before physics uses it
@@ -217,13 +225,15 @@ impl Shape {
 //  deterimine the shape of the object 
 // slingshots and blocks get shape: box
 // ammo gets shape: circle
-fn shape(slingshot: bool, ammo: bool, bank: bool) -> Shape {
+fn shape(slingshot: bool, ammo: bool, bullet_bill: bool, bank: bool) -> Shape {
     if bank {
         Shape::Box {half_size: block_half_size(true)}
     } else if slingshot {
         Shape::Box {half_size: Vec2::new(22.0, 22.0)}
     } else if ammo {
         Shape::Circle {radius: 12.0}
+    } else if bullet_bill {
+        Shape::Box {half_size: Vec2::new(25.0, 15.0)}
     } else {
         Shape::Box {half_size: Vec2::new(BLOCK_HALF_WIDTH, BLOCK_HALF_HEIGHT)}
     }
@@ -248,6 +258,7 @@ struct Body {
     inv_inertia: f32,
     fcoeff: f32,
     ammo: bool,
+    bullet_bill: bool,
     touched: bool,
     is_static: bool,
     shape: Shape,
@@ -544,37 +555,45 @@ fn integrate_velocity(body: &mut Body, dt: f32) {
     if body.is_static {
         return;
     }
-    body.velocity.y += GRAVITY * dt;
+
+    if !body.bullet_bill {
+        body.velocity.y += GRAVITY * dt;
+    }
+
     body.transform.translation += (body.velocity * dt).extend(0.0);
     body.transform.rotate_z(body.ang_vel * dt);
 }
 
 pub fn simulate(
     time: Res<Time>,
+    asset_server: Res<AssetServer>,
     mut commands: Commands,
     mut cache: Local<ContactCache>,
     mut query: Query<
         (
             Entity,
             &Block,
+            &mut Sprite,
             &mut Transform,
             &mut Velocity,
             &mut AngularVelocity,
             Has<Slingshot>,
             Has<Ammo>,
+            Has<BulletBill>,
             Has<StaticBody>,
             Has<BankBlock>,
         ),
         Without<BeingPlaced>,
     >,
 ) {
+    let mut exploded = Vec::new();
     let mut bodies: Vec<Body> = query
         .iter()
-        .map(|(entity, block, transform, velocity, ang_vel, slingshot, ammo, is_static, bank)| {
+        .map(|(entity, block, _sprite, transform, velocity, ang_vel, slingshot, ammo, bullet_bill, is_static, bank)| {
             let body_shape = if is_static {
                 Shape::Box {half_size: Vec2::new(128.0, 10.0)}
             } else {
-                shape(slingshot, ammo, bank)
+                shape(slingshot, ammo, bullet_bill, bank)
             };
             Body {
                 entity,
@@ -587,6 +606,7 @@ pub fn simulate(
                 inv_inertia: if is_static {0.0} else {1.0 / body_shape.inertia(block.mass)},
                 fcoeff: block.fcoeff,
                 ammo,
+                bullet_bill,
                 touched: false,
             }
         }).collect();
@@ -602,6 +622,48 @@ pub fn simulate(
         overlaps.clear();
         find_body_contacts(&mut bodies, &cache, &mut contacts, &mut overlaps);
         find_ground_contacts(&mut bodies, &cache, &mut contacts, &mut overlaps);
+        
+    for contact in &contacts {
+        if !contact.impact {
+            continue;
+        }       
+
+    let bb_index = if contact.a.is_some_and(|a| bodies[a].bullet_bill) {
+        contact.a.unwrap()
+    } else if bodies[contact.b].bullet_bill {
+        contact.b
+    } else {
+        continue;
+    };
+
+    let bb_entity = bodies[bb_index].entity;
+    bodies[bb_index].velocity = Vec2::ZERO;
+    bodies[bb_index].ang_vel = 0.0;
+
+    /*if exploded.contains(&bb_entity) {
+    continue;
+    }*/
+
+    let explosion_position =
+    bodies[bb_index].transform.translation.truncate();
+
+    explode(explosion_position, &mut bodies, 150.0, 350.0);
+
+    if let Ok((_, _, mut sprite, _, _, _, _, _, _, _, _)) =
+    query.get_mut(bb_entity)
+{
+    sprite.image = asset_server.load("MPExplosion1.png");
+}
+
+commands.entity(bb_entity).insert(ExplosionAnimation {
+    timer: Timer::from_seconds(0.1, TimerMode::Repeating),
+    frame: 0,
+});
+
+    exploded.push(bodies[bb_index].entity);
+
+    }
+
         solve_velocities(&mut contacts, &mut bodies);
         solve_positions(&overlaps, &mut bodies);
         cache.clear();
@@ -615,7 +677,7 @@ pub fn simulate(
     }
 
     for body in &bodies {
-        let Ok((_, _, mut transform, mut velocity, mut ang_vel, _, _, _, _)) = query.get_mut(body.entity)
+        let Ok((_, _, _, mut transform, mut velocity, mut ang_vel, _, _, _, _, _)) = query.get_mut(body.entity)
         else {
             continue;
         };
@@ -626,6 +688,10 @@ pub fn simulate(
             commands.entity(body.entity).remove::<JustDropped>();
         }
     }
+
+    /*for entity in exploded {
+            commands.entity(entity).despawn();
+        }*/
 }
 
 pub fn remove_lost_entities(mut commands: Commands, bodies: Query<(&Transform, Entity), With<Block>>) {
@@ -731,6 +797,57 @@ pub fn rotate_block(
 
     if server_data.input == b'R' {
         server_data.input = b'0';
+    }
+}
+
+fn explode(
+    position: Vec2,
+    bodies: &mut [Body],
+    radius: f32,
+    strength: f32,
+) {
+    for body in bodies.iter_mut() {
+        if body.bullet_bill || body.ammo || body.is_static {
+            continue;
+        }
+
+        let body_position = body.transform.translation.truncate();
+        let offset = body_position - position;
+        let distance = offset.length();
+
+        if distance >= radius || distance < 0.001 {
+            continue;
+        }
+
+        let direction = offset / distance;
+        let falloff = 1.0 - distance / radius;
+
+        body.velocity += direction * strength * falloff * body.inv_mass;
+    }
+}
+
+pub fn animate_explosions(
+    time: Res<Time>,
+    asset_server: Res<AssetServer>,
+    mut commands: Commands,
+    mut query: Query<(Entity, &mut Sprite, &mut ExplosionAnimation)>,
+) {
+    for (entity, mut sprite, mut animation) in &mut query {
+        animation.timer.tick(time.delta());
+        if animation.timer.just_finished() {
+            animation.frame += 1;
+
+            match animation.frame {
+                1 => sprite.image = asset_server.load("MPExplosion2.png"),
+                2 => sprite.image = asset_server.load("MPExplosion3.png"),
+                3 => sprite.image = asset_server.load("MPExplosion4.png"),
+                4 => sprite.image = asset_server.load("MPExplosion5.png"),
+                5 => sprite.image = asset_server.load("MPExplosion6.png"),
+                _ => {
+                    commands.entity(entity).despawn();
+                }
+            }
+        }
     }
 }
 
