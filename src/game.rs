@@ -125,12 +125,17 @@ impl Default for SelectedBlock {
 }
 #[derive(Resource, Default)]
 pub struct ShopOpen(pub bool);
+
+#[derive(Component)]
+pub struct BackgroundMusic;
+
 pub struct GamePlugin;
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, load_game)
             .add_systems(OnEnter(GameState::Game), setup_game)
             .add_systems(OnEnter(GameState::Game), (reset_money, spawn_money_ui))
+            .add_systems(OnEnter(GameState::Game), start_music)
             .add_systems(Update, game_mess_listener)
             .add_systems(Update, swap_to_credits.run_if(in_state(GameState::Game)))
             .add_systems(Update, update_money_ui.run_if(in_state(GameState::Game)))
@@ -142,6 +147,7 @@ impl Plugin for GamePlugin {
                     spawn_slingshot,
                     launch_cannonball,
                     moneyDouble,
+                    mute_music, // with k
                 )
                     .chain() // apply_selection first, so spawn_block sees the updated slot
                     .after(crate::server::server_listener)
@@ -718,3 +724,19 @@ fn setup_game(
 //     }*/
 //     camera.translation.x = 0.;
 // }
+
+fn start_music(mut commands: Commands, asset_server: Res<AssetServer>) {
+    commands.spawn((
+        AudioPlayer::new(asset_server.load("game_soundtrack.ogg")),
+        PlaybackSettings::LOOP,
+        BackgroundMusic,
+    ));
+}
+
+fn mute_music(keys: Res<ButtonInput<KeyCode>>, music: Query<&AudioSink, With<BackgroundMusic>>) {
+    if(keys.just_pressed(KeyCode::KeyK)) {
+        if let Ok(sink) = music.single() { // if music was successfully retrieved from query
+            sink.toggle_playback();
+        }
+    }
+}
