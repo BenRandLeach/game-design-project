@@ -144,6 +144,7 @@ impl Plugin for GamePlugin {
                     spawn_slingshot,
                     launch_cannonball,
                     moneyDouble,
+                    mute_music, // with k
                 )
                     .chain() // apply_selection first, so spawn_block sees the updated slot
                     .after(crate::server::server_listener)
@@ -678,8 +679,16 @@ fn setup_game(
 
 fn start_music(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.spawn((
-        AudioPlayer::new(asset_server.load("game_soundtrack.mp3")),
+        AudioPlayer::new(asset_server.load("game_soundtrack.ogg")),
         PlaybackSettings::LOOP,
         BackgroundMusic,
     ));
+}
+
+fn mute_music(keys: Res<ButtonInput<KeyCode>>, music: Query<&AudioSink, With<BackgroundMusic>>) {
+    if(keys.just_pressed(KeyCode::KeyK)) {
+        if let Ok(sink) = music.single() {
+            sink.toggle_playback();
+        }
+    }
 }
