@@ -1,5 +1,5 @@
 use crate::client::{SendButton, statusText};
-use crate::game::{Ammo, BANK_INCOME_PER_SEC, BankBlock, BeingPlaced, Block, BlockId, Slingshot, Stone, BulletBill};
+use crate::game::{Ammo, BANK_INCOME_PER_SEC, BankBlock, BeingPlaced, Block, BlockId, Slingshot, Stone, BulletBill, Cannon};
 use crate::{GameState, server};
 use crate::physics::ExplosionAnimation;
 use bevy::{prelude::*, transform};
@@ -408,16 +408,17 @@ fn do_send_blockpos(
             Has<Ammo>,
             Has<Stone>,
             Has<BulletBill>,
+            Has<Cannon>,
             Has<ExplosionAnimation>,
         ),
         With<Block>,
     >,
 ) {
-    for (id, transform, bank, slingshot, ammo, stone, bullet_bill, exploded) in &blocks {
+    for (id, transform, bank, slingshot, ammo, stone, bullet_bill, cannon, exploded) in &blocks {
         // Kind tells clients which sprite to draw: 0 wood, 1 bank, 2 cannon, 3 cannonball
         let kind = if bank {
             1
-        } else if slingshot {
+        } else if cannon {
             2
         } else if ammo {
             3
@@ -425,6 +426,8 @@ fn do_send_blockpos(
             4
         } else if bullet_bill{
             5
+        } else if slingshot {
+            6
         } else {
             0
         };

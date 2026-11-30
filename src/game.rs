@@ -53,6 +53,9 @@ pub struct Block {
 pub struct Slingshot;
 
 #[derive(Component)]
+pub struct Cannon;
+
+#[derive(Component)]
 pub struct Stone;
 
 // Marks a bank block: heavier, square, and earns its owner money every second
@@ -149,8 +152,9 @@ impl Plugin for GamePlugin {
                 (
                     apply_selection,
                     spawn_block,
-                    spawn_slingshot,
-                    launch_cannonball,
+                    spawn_cannon,
+                    launch_bb,
+                    launch_pebble,
                     moneyDouble,
                     mute_music, // with k
                 )
@@ -335,7 +339,7 @@ fn spawn_block(
                 image: asset_server.load("MPCannon.png"),
                 ..default()
             },
-            Slingshot,
+            Cannon,
             Block {
                 mass: 1.0,
                 angular_velocity: 0.0,
@@ -370,6 +374,7 @@ fn spawn_block(
         BlockKind::Bank => "Bank_Block.png",
         BlockKind::Stone => "StoneBlock.png",
         BlockKind::Slingshot => "slingshot.png",
+        BlockKind::Cannon => "Cannon.png",
         _ => "MPWoodB.png",
     };
 
@@ -542,7 +547,7 @@ fn shop_click(
         let _ = c.send(byte);
     }
 }
-fn spawn_slingshot(
+fn spawn_cannon(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     client_data: Res<ClientInput>,
@@ -562,7 +567,7 @@ fn spawn_slingshot(
             image: asset_server.load("MPCannon.png"),
             ..default()
         },
-        Slingshot,
+        Cannon,
         Block {
             mass: 1.0,
             angular_velocity: 0.0,
@@ -580,14 +585,14 @@ fn spawn_slingshot(
     ));
 }
 //fn launch_cannonball
-fn launch_bb(
+fn launch_pebble(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
 ) {
-    if client_data.input != b'?' {
+    if client_data.input != b'L' {
         return;
     }
     let player = client_data.player;
@@ -621,10 +626,10 @@ fn launch_bb(
     }
 }
 //fn launch_bb
-fn launch_cannonball(
+fn launch_bb(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
+    cannons: Query<(&Transform, &Side, &Block), With<Cannon>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
 ) {
@@ -635,7 +640,7 @@ fn launch_cannonball(
     let player = client_data.player;
 
     // Only the shooter's own cannons fire
-    for (transform, side, _) in slingshots.iter()
+    for (transform, side, _) in cannons.iter()
         .filter(|(_, _, b)| b.playerNum == player)
     {
         let direction = if *side == Side::Left { 1.0 } else { -1.0 };
