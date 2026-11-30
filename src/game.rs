@@ -129,6 +129,9 @@ impl Default for SelectedBlock {
         }
     }
 }
+#[derive(Resource)]
+struct WinScreenTimer(Timer);
+
 #[derive(Resource, Default)]
 pub struct ShopOpen(pub bool);
 
@@ -147,6 +150,8 @@ impl Plugin for GamePlugin {
             .add_systems(Update, swap_to_credits.run_if(in_state(GameState::Game)))
             .add_systems(Update, update_money_ui.run_if(in_state(GameState::Game)))
             .add_systems(Update, win_game.run_if(in_state(GameState::Game)))
+            .add_systems(OnEnter(GameState::WinScreen), start_win_timer)
+            .add_systems(Update, credits_after_win.run_if(in_state(GameState::WinScreen)))
             .add_systems(
                 FixedUpdate,
                 (
@@ -692,7 +697,19 @@ fn scroll_camera(
     const SCROLL_SPEED: f32 = 1.0; 
     camera.translation.y += SCROLL_SPEED * time.delta_secs();
 }
+fn start_win_timer(mut commands: Commands) {
+    commands.insert_resource(WinScreenTimer(Timer::from_seconds(15.0, TimerMode::Once)));
+}
 
+fn credits_after_win(
+    time: Res<Time>,
+    mut timer: ResMut<WinScreenTimer>,
+    mut next_state: ResMut<NextState<GameState>>,
+) {
+    if timer.0.tick(time.delta()).just_finished() {
+        next_state.set(GameState::Credits);
+    }
+}
 fn setup_game(
     mut commands: Commands,
 
