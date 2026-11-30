@@ -74,14 +74,17 @@ pub struct CurrentlyActive(pub Option<Entity>);
 #[derive(Component)]
 pub struct Ammo;
 
+#[derive(Component)]
+pub struct BulletBill;
+
 #[derive(Message, Default)]
 pub struct Game;
 
 #[derive(Component)]
-pub struct GameScreen;
+pub struct GameCheck;
 
 #[derive(Component)]
-pub struct GameCheck;
+pub struct GameScreen;
 
 #[derive(Resource)]
 pub struct GameScreenImage(Handle<Image>);
@@ -94,9 +97,6 @@ pub struct BlockId(pub u32);
 
 #[derive(Component)]
 struct MoneyUi;
-
-#[derive(Component)]
-struct GameCheckf;
 
 #[derive(Component)]
 struct MoneyText(u8);
@@ -182,13 +182,11 @@ impl Plugin for GamePlugin {
             .add_message::<Game>();
     }
 }
-
 /* For testing
 fn simulate_lag() {
     thread::sleep(Duration::from_millis(200));
 }
 */
-
 fn win_game(p1: Res<Client1Money>,
     p2: Res<Client2Money>,mut next_state: ResMut<NextState<GameState>>,)
     {
@@ -197,7 +195,6 @@ fn win_game(p1: Res<Client1Money>,
             next_state.set(GameState::WinScreen);
         }
     }
-
 fn spawn_money_ui(mut commands: Commands, asset_server: Res<AssetServer>) {
     let coin = asset_server.load("Coin.png");
     for (player, left_side) in [(1u8, true), (2u8, false)] {
@@ -581,15 +578,15 @@ fn spawn_slingshot(
         Transform::from_xyz(side.base_center(), 275., 2.),
     ));
 }
-
-fn launch_cannonball(
+//fn launch_cannonball
+fn launch_bb(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
 ) {
-    if client_data.input != b'M' {
+    if client_data.input != b'?' {
         return;
     }
     let player = client_data.player;
@@ -618,6 +615,51 @@ fn launch_cannonball(
             BlockId(id),
             Velocity(launch_vel),
             AngularVelocity(0.),
+            Transform::from_translation(position),
+        ));
+    }
+}
+//fn launch_bb
+fn launch_cannonball(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
+    client_data: Res<ClientInput>,
+    mut next_id: ResMut<NextBlockId>,
+) {
+    if client_data.input != b'M' {
+        return;
+    }
+
+    let player = client_data.player;
+
+    // Only the shooter's own cannons fire
+    for (transform, side, _) in slingshots.iter()
+        .filter(|(_, _, b)| b.playerNum == player)
+    {
+        let direction = if *side == Side::Left { 1.0 } else { -1.0 };
+        let launch_vel = Vec2::new(200.0 * direction, 0.0);
+        let position = transform.translation + Vec3::X * MUZZLE_OFFSET * direction;
+        let id = next_id.0;
+        next_id.0 += 1;
+
+        commands.spawn((
+            Sprite {
+                image: asset_server.load("MPBulletBill.png"),
+                ..default()
+            },
+            BulletBill,
+            Block {
+                mass: 1.0,
+                angular_velocity: 0.0,
+                inertia: 0.0,
+                playerNum: player,
+                fcoeff: 0.75,
+                rotated: false,
+            },
+            BlockId(id),
+            Velocity(launch_vel),
+            AngularVelocity(0.0),
             Transform::from_translation(position),
         ));
     }
