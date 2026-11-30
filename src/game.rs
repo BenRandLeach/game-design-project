@@ -152,6 +152,7 @@ impl Plugin for GamePlugin {
                     apply_selection,
                     spawn_block,
                     spawn_cannon,
+                    spawn_slingshot,
                     launch_bb,
                     launch_pebble,
                     moneyDouble,
@@ -546,6 +547,7 @@ fn shop_click(
         let _ = c.send(byte);
     }
 }
+
 fn spawn_cannon(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -583,7 +585,45 @@ fn spawn_cannon(
         Transform::from_xyz(side.base_center(), 275., 2.),
     ));
 }
-//fn launch_cannonball
+
+fn spawn_slingshot(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    client_data: Res<ClientInput>,
+    mut next_id: ResMut<NextBlockId>,
+) {
+    if client_data.input != b'O' {
+        return;
+    }
+    let player = client_data.player;
+    let Some(side) = Side::for_player(player) else {
+        return;
+    };
+    let id = next_id.0;
+    next_id.0 += 1;
+    commands.spawn((
+        Sprite {
+            image: asset_server.load("slingshot.png"),
+            ..default()
+        },
+        Slingshot,
+        Block {
+            mass: 1.0,
+            angular_velocity: 0.0,
+            inertia: 0.0,
+            playerNum: player,
+            fcoeff: 0.75,
+            rotated: false,
+        },
+        BlockId(id),
+        JustDropped,
+        Velocity::default(),
+        AngularVelocity(0.),
+        side,
+        Transform::from_xyz(side.base_center(), 275., 2.),
+    ));
+}
+
 fn launch_pebble(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
@@ -624,7 +664,7 @@ fn launch_pebble(
         ));
     }
 }
-//fn launch_bb
+
 fn launch_bb(
     mut commands: Commands,
     asset_server: Res<AssetServer>,

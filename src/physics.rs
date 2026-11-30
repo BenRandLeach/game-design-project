@@ -232,7 +232,7 @@ fn shape(slingshot: bool, ammo: bool, bullet_bill: bool, cannon: bool, bank: boo
     } else if cannon {
         Shape::Box {half_size: Vec2::new(22.0, 22.0)}
     } else if slingshot {
-        Shape::Box {half_size: Vec2::new(11.0, 22.0)} 
+        Shape::Box {half_size: Vec2::new(14.0, 22.0)} 
     } else if ammo {
         Shape::Circle {radius: 12.0}
     } else if bullet_bill {
