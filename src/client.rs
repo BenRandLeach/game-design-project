@@ -3,6 +3,8 @@ use crate::GameState;
 use crate::game::BlockId;
 use crate::server::{IsHost, server_listener};
 use crate::physics::ExplosionAnimation;
+use crate::side::Side;
+use bevy::input::keyboard;
 use bevy::prelude::*;
 use bevy::{color::palettes::css::DARK_BLUE, window::WindowEvent::PanGesture};
 use std::{
@@ -14,6 +16,7 @@ use std::{
 pub struct ServerInput {
     pub input: u8,
 }
+
 #[derive(Resource, Default)]
 pub struct Client1Money {
     pub money: u64,
@@ -23,6 +26,16 @@ pub struct Client1Money {
 pub struct Client2Money {
     pub money: u64,
 }
+#[derive(Resource, Default)]
+pub struct MyPlayer(pub u8);
+#[derive(Component)]
+pub struct MyHeldBlock{
+    pub bank: bool,
+}
+#[derive(Resource)]
+pub struct PredictionOn(pub bool);
+
+const MOVE_SPEED: f32 = 5.0;
 impl ClientSocket {
     pub fn send(&self, bytes: &[u8]) -> std::io::Result<usize> {
         self.socket.send_to(bytes, self.serv_addy)
@@ -54,6 +67,11 @@ impl Plugin for ClientPlugin {
                     .after(server_listener)
                     .run_if(resource_exists::<ClientSocket>),
             )
+            .init_resource::<MyPlayer>()
+            .insert_resource(PredictionOn(true))
+            .add_systems(Update, toggle_pred)
+            .add_systems(FixedUpdate, predict_block.after(client_listener).run_if(resource_exists::<ClientSocket>.and_then(not(resource_exists::<IsHost>)),
+        ))
             .add_systems(
                 FixedUpdate,
                 despawn_stale_copies.after(client_listener).run_if(
@@ -265,6 +283,8 @@ pub fn client_listener(
     mut status: Query<&mut Text, With<statusText>>,
     mut input: ResMut<ServerInput>,
     asset_server: Res<AssetServer>,
+    mut me: ResMut<MyPlayer>,
+    prediction: Res<PredictionOn>,
     mut blocks: Query<(
     Entity,
     &BlockId,
@@ -308,7 +328,13 @@ pub fn client_listener(
                     } else {
                         *&mut p2.money = moneyAmount;
                     }
-                } else if first_byte.is_ascii_digit() {
+                }else if first_byte == b'P' {
+                    let text = String::from_utf8_lossy(&buf[..n]);
+                    if let Some(num) = text.split(',').nth(1).and_then(|s| s.trim().parse::<u8>().ok()){
+                        me.0 = num;
+                        println!("i am player {num}");
+                    }
+                }else if first_byte.is_ascii_digit() {
                     // On the host, these entities are the server's real bodies: never overwrite them
                     if is_host.is_some() {
                         continue;
@@ -327,7 +353,9 @@ pub fn client_listener(
                     let exploded = parts.next()
                         .and_then(|e| e.trim().parse::<u8>().ok())
                         .unwrap_or(0) == 1;
-
+                    let held = parts.next().map_or(false, |s| s.trim() == "1");
+                    let owner = parts.next().and_then(|s| s.trim().parse::<u8>().ok()).unwrap_or(0);
+                    let mine_and_held = held && owner == me.0;
                     let (Ok(id), Ok(x), Ok(y), Ok(rot)) = (
                         id_s.trim().parse::<u32>(),
                         x_s.trim().parse::<f32>(),
@@ -349,9 +377,22 @@ pub fn client_listener(
 
                     for (entity, bid, mut transform, mut sprite, seen, has_animation) in &mut blocks {
                         if bid.0 == id {
+                           if mine_and_held && prediction.0{
+                            if(transform.translation.x - x).abs()> 0.01{
+                                println!("predicted x: {:.1} server x: {:.1}", transform.translation.x, x);
+                            }
+                           }else{
                             transform.translation.x = x;
+                           }
                             transform.translation.y = y;
                             transform.rotation = Quat::from_rotation_z(rot);
+
+                            if mine_and_held{
+                                commands.entity(entity).insert(MyHeldBlock {bank: kind == 1});
+
+                            }else{
+                                commands.entity(entity).remove::<MyHeldBlock>();
+                            }
 
                             if let Some(mut seen) = seen {
                                 seen.0 = now;
@@ -408,4 +449,43 @@ pub fn client_listener(
             }
         }
     }
+}
+
+fn toggle_pred(keyboard: Res<ButtonInput<KeyCode>>, mut prediction: ResMut<PredictionOn>){
+    if keyboard.just_pressed(KeyCode::KeyP){
+
+        prediction.0 = !prediction.0;
+        println!("client side pred: {}", if prediction.0 {"On"} else {"Off"});
+    }
+}
+
+fn predict_block(keyboard: Res<ButtonInput<KeyCode>>, prediction: Res<PredictionOn>, me: Res<MyPlayer>, mut my_block: Query<(&mut Transform, &MyHeldBlock)>,){
+    if !prediction.0{
+        return;
+    }
+    let Some(side) = Side::for_player(me.0) else{ return; };
+    let Ok((mut transform, held)) = my_block.single_mut() else{
+        return;
+    };
+    let dir = if keyboard.pressed(KeyCode::KeyS) || keyboard.pressed(KeyCode::KeyT) || keyboard.pressed(KeyCode::KeyY){
+        0.
+    }
+    else if keyboard.pressed(KeyCode::KeyA){
+        -1. 
+    }
+    else if keyboard.pressed(KeyCode::KeyD){
+        1. 
+    }
+    else{
+        0.
+    };
+    transform.translation.x += dir * MOVE_SPEED;
+
+    let half = crate::physics::block_half_size(held.bank);
+    let angle = transform.rotation.to_euler(EulerRot::XYZ).2;
+    let  rotated = (angle.abs() - std::f32::consts::FRAC_PI_2).abs()< 0.1;
+    let half_width = if rotated {half.y} else{half.x};
+    let min_x = side.base_left() + half_width;
+    let max_x = side.base_right() - half_width;
+    transform.translation.x = transform.translation.x.clamp(min_x, max_x)
 }

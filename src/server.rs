@@ -266,16 +266,12 @@ fn get_players(
     loop {
         match server.socket.recv_from(&mut buf) {
             Ok((n, from)) => {
-                if player1.0 == Some(from) || player2.0 == Some(from) {
-                    continue;
-                }
-                if player1.0.is_none() {
-                    player1.0 = Some(from);
-                    println!("Player 1 connected: {from}");
-                } else if player2.0.is_none() {
-                    player2.0 = Some(from);
-                    println!("Player 2 connected: {from}");
-                }
+                let num = if player1.0 == Some(from) {1}
+                else if player2.0 == Some(from){2}
+                else if player1.0.is_none(){player1.0 = Some(from); println!("Player 1 connected {from}"); 1}
+                else if player2.0.is_none(){player2.0 = Some(from); println!("Player 2 connected {from}"); 2}
+                else {continue};
+                let _ = server.socket.send_to(format!("P,{num}").as_bytes(), from);
             }
             Err(e) if e.kind() == ErrorKind::WouldBlock => break,
             Err(e) => {
@@ -403,6 +399,8 @@ fn do_send_blockpos(
         (
             &BlockId,
             &Transform,
+            &Block,
+            Has<BeingPlaced>,
             Has<BankBlock>,
             Has<Slingshot>,
             Has<Ammo>,
@@ -413,7 +411,7 @@ fn do_send_blockpos(
         With<Block>,
     >,
 ) {
-    for (id, transform, bank, slingshot, ammo, stone, bullet_bill, exploded) in &blocks {
+    for (id, transform,block, held, bank, slingshot, ammo, stone, bullet_bill, exploded) in &blocks {
         // Kind tells clients which sprite to draw: 0 wood, 1 bank, 2 cannon, 3 cannonball
         let kind = if bank {
             1
@@ -431,7 +429,7 @@ fn do_send_blockpos(
         let pos = transform.translation;
         let rot = transform.rotation.to_scaled_axis().z;
         let exploded = if exploded { 1 } else { 0 };
-        let msg = format!("{},{},{},{},{},{}", id.0, pos.x, pos.y, rot, kind, exploded);
+        let msg = format!("{},{},{},{},{},{},{},{}", id.0, pos.x, pos.y, rot, kind, exploded, held as u8, block.playerNum);
         let bytes = msg.as_bytes();
         if let Some(addr) = player1.0 {
             if let Err(e) = server.socket.send_to(bytes, addr) {
