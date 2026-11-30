@@ -141,6 +141,7 @@ impl Plugin for GamePlugin {
         app.add_systems(Startup, load_game)
             .add_systems(OnEnter(GameState::Game), setup_game)
             .add_systems(OnEnter(GameState::Game), (reset_money, spawn_money_ui))
+            .add_systems(Update, scroll_camera.run_if(in_state(GameState::Game)))
             .add_systems(OnEnter(GameState::Game), start_music)
             .add_systems(Update, game_mess_listener)
             .add_systems(Update, swap_to_credits.run_if(in_state(GameState::Game)))
@@ -723,6 +724,13 @@ fn swap_to_credits(
 fn reset_money(mut p1: ResMut<Player1Money>, mut p2: ResMut<Player2Money>) {
     p1.money = STARTING_MONEY;
     p2.money = STARTING_MONEY;
+}
+fn scroll_camera(
+    mut camera: Single<&mut Transform, With<Camera>>,
+    time: Res<Time>,
+) {
+    const SCROLL_SPEED: f32 = 1.0; 
+    camera.translation.y += SCROLL_SPEED * time.delta_secs();
 }
 
 fn setup_game(
