@@ -7,7 +7,7 @@ use crate::server::IsHost;
 use crate::side::Side;
 use crate::{GameState, WIN_H};
 const SLIDE_SIZE: Vec2 = Vec2::new(1280.0, 720.0);
-
+use std::time::Duration;
 use crate::server::Player1PowerUp;
 use crate::server::Player2PowerUp;
 use crate::client::Client1Money;
@@ -16,7 +16,7 @@ use crate::physics::AngularVelocity;
 use crate::physics::Velocity;
 use crate::server::ClientInput;
 use crate::server::{Player1Money, Player2Money};
-
+use bevy::time::common_conditions::on_timer;
 const STARTING_MONEY: u64 = 100;
 const BLOCK_COST: u64 = 1;
 const BANK_COST: u64 = 15;
@@ -168,8 +168,6 @@ impl Plugin for GamePlugin {
                     spawn_block,
                     spawn_cannon,
                     spawn_slingshot,
-                    launch_bb,
-                    launch_pebble,
                     moneyDouble,
                     mute_music, // with k
                 )
@@ -179,6 +177,22 @@ impl Plugin for GamePlugin {
                     .before(crate::physics::fast_fall)
                     .run_if(in_state(GameState::Game))
                     .run_if(resource_exists::<IsHost>),
+            )
+            .add_systems(FixedUpdate,(launch_pebbleP1,launch_bbP1)
+                .chain() // apply_selection first, so spawn_block sees the updated slot
+                .after(crate::server::server_listener)
+                .after(crate::client::client_listener)
+                .before(crate::physics::fast_fall)
+                .run_if(in_state(GameState::Game))
+                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(4))))
+            )
+            .add_systems(FixedUpdate,(launch_pebbleP2,launch_bbP2)
+                .chain() // apply_selection first, so spawn_block sees the updated slot
+                .after(crate::server::server_listener)
+                .after(crate::client::client_listener)
+                .before(crate::physics::fast_fall)
+                .run_if(in_state(GameState::Game))
+                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(4))))
             )
             .add_systems(Update, toggle_shop.run_if(in_state(GameState::Game)))
             .add_systems(
@@ -647,17 +661,15 @@ fn spawn_slingshot(
     ));
 }
 
-fn launch_pebble(
+fn launch_pebbleP1(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
 ) {
-    if client_data.input != b'L' {
-        return;
-    }
-    let player = client_data.player;
+
+    let player = 1;
     // Only the shooter's own cannons fire
     for (transform, side, _) in slingshots.iter().filter(|(_, _, b)| b.playerNum == player) {
         let direction = if *side == Side::Left { 1.0 } else { -1.0 };
@@ -688,18 +700,96 @@ fn launch_pebble(
     }
 }
 
-fn launch_bb(
+fn launch_bbP1(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     cannons: Query<(&Transform, &Side, &Block), With<Cannon>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
 ) {
-    if client_data.input != b'M' {
-        return;
-    }
 
-    let player = client_data.player;
+    let player = 1;
+
+    // Only the shooter's own cannons fire
+    for (transform, side, _) in cannons.iter()
+        .filter(|(_, _, b)| b.playerNum == player)
+    {
+        let direction = if *side == Side::Left { 1.0 } else { -1.0 };
+        let launch_vel = Vec2::new(200.0 * direction, 0.0);
+        let position = transform.translation + Vec3::X * MUZZLE_OFFSET * direction;
+        let id = next_id.0;
+        next_id.0 += 1;
+
+        commands.spawn((
+            Sprite {
+                image: asset_server.load("MPBulletBill.png"),
+                ..default()
+            },
+            BulletBill,
+            Block {
+                mass: 1.0,
+                angular_velocity: 0.0,
+                inertia: 0.0,
+                playerNum: player,
+                fcoeff: 0.75,
+                rotated: false,
+            },
+            BlockId(id),
+            Velocity(launch_vel),
+            AngularVelocity(0.0),
+            Transform::from_translation(position),
+        ));
+    }
+}
+
+fn launch_pebbleP2(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
+    client_data: Res<ClientInput>,
+    mut next_id: ResMut<NextBlockId>,
+) {
+
+    let player = 2;
+    // Only the shooter's own cannons fire
+    for (transform, side, _) in slingshots.iter().filter(|(_, _, b)| b.playerNum == player) {
+        let direction = if *side == Side::Left { 1.0 } else { -1.0 };
+        let launch_vel = Vec2::new(LAUNCH_SPEED.x * direction, LAUNCH_SPEED.y);
+        let position = transform.translation + Vec3::X * MUZZLE_OFFSET * direction;
+        let id = next_id.0;
+        next_id.0 += 1;
+        commands.spawn((
+            Sprite {
+                image: asset_server.load("cannonball2.png"),
+                custom_size: Some(CANNONBALL_SPRITE_SIZE),
+                ..default()
+            },
+            Ammo,
+            Block {
+                mass: 1.0,
+                angular_velocity: 0.0,
+                inertia: 0.0,
+                playerNum: player,
+                fcoeff: 0.75,
+                rotated: false,
+            },
+            BlockId(id),
+            Velocity(launch_vel),
+            AngularVelocity(0.),
+            Transform::from_translation(position),
+        ));
+    }
+}
+
+fn launch_bbP2(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    cannons: Query<(&Transform, &Side, &Block), With<Cannon>>,
+    client_data: Res<ClientInput>,
+    mut next_id: ResMut<NextBlockId>,
+) {
+
+    let player = 2;
 
     // Only the shooter's own cannons fire
     for (transform, side, _) in cannons.iter()
@@ -751,7 +841,7 @@ fn scroll_camera(
     mut camera: Single<&mut Transform, With<Camera>>,
     time: Res<Time>,
 ) {
-    const SCROLL_SPEED: f32 = 1.0; 
+    const SCROLL_SPEED: f32 = 0.01; 
     camera.translation.y += SCROLL_SPEED * time.delta_secs();
 }
 fn start_win_timer(mut commands: Commands) {
