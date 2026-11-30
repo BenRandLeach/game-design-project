@@ -31,6 +31,7 @@ const TOWER_BASE_Y: f32 = (-WIN_H / 2.0) + 20.0;
 // W: 96, H: 24 for OG block
 const BLOCK_WIDTH: f32 = 96.0;
 const BLOCK_HEIGHT: f32 = 24.0;
+const ATTACK_TIMER: f32 = 4.0;
 
 const LAUNCH_SPEED: Vec2 = Vec2::new(800.0, 500.0);
 pub const CANNONBALL_SPRITE_SIZE: Vec2 = Vec2::new(250.0, 150.0);
@@ -88,6 +89,18 @@ pub struct GameCheck;
 
 #[derive(Component)]
 pub struct GameScreen;
+
+#[derive(Resource, Default)]
+pub struct AttackDivideP1(pub f32);
+
+#[derive(Resource, Default)]
+pub struct AttackDivideP2(pub f32);
+
+#[derive(Resource, Default)]
+pub struct AttackP1Timer(pub f32);
+
+#[derive(Resource, Default)]
+pub struct AttackP2Timer(pub f32);
 
 #[derive(Resource)]
 pub struct GameScreenImage(Handle<Image>);
@@ -184,7 +197,7 @@ impl Plugin for GamePlugin {
                 .after(crate::client::client_listener)
                 .before(crate::physics::fast_fall)
                 .run_if(in_state(GameState::Game))
-                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(4))))
+                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(5))),)
             )
             .add_systems(FixedUpdate,(launch_pebbleP2,launch_bbP2)
                 .chain() // apply_selection first, so spawn_block sees the updated slot
@@ -192,8 +205,10 @@ impl Plugin for GamePlugin {
                 .after(crate::client::client_listener)
                 .before(crate::physics::fast_fall)
                 .run_if(in_state(GameState::Game))
-                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(4))))
+                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(5))),)
             )
+            .add_systems(FixedUpdate,time_attack_p1.run_if(in_state(GameState::Game)))
+            .add_systems(FixedUpdate,time_attack_p2.run_if(in_state(GameState::Game)))
             .add_systems(Update, toggle_shop.run_if(in_state(GameState::Game)))
             .add_systems(
                 OnExit(GameState::Game),
@@ -221,6 +236,10 @@ impl Plugin for GamePlugin {
             .insert_resource(CurrentlyActive::default())
             .insert_resource(ShopOpen::default())
             .insert_resource(SelectedBlock::default())
+            .insert_resource(AttackDivideP1::default())
+            .insert_resource(AttackDivideP2::default())
+            .insert_resource(AttackP1Timer::default())
+            .insert_resource(AttackP2Timer::default())
             .add_message::<Game>();
     }
 }
@@ -229,6 +248,62 @@ fn simulate_lag() {
     thread::sleep(Duration::from_millis(200));
 }
 */
+
+fn time_check_p1(timer: Res<AttackP1Timer>)->bool
+{
+    if(timer.0<0.015)
+    {
+        return true;
+    }
+    return false;
+}
+
+fn time_check_p2(timer: Res<AttackP1Timer>)->bool
+{
+    if(timer.0<0.015)
+    {
+        return true;
+    }
+    return false;
+}
+
+fn time_attack_p1(mut timer: ResMut<AttackP1Timer>, divide: Res<AttackDivideP1>,time: Res<Time>,) 
+{
+    timer.0-= 0.001;
+    if(timer.0<0.0)
+    {
+        if divide.0!=2.0
+        {
+            timer.0=ATTACK_TIMER;
+        }
+        else
+        {
+            timer.0=ATTACK_TIMER/divide.0;
+        }
+        
+    }
+
+
+}
+
+fn time_attack_p2(mut timer: ResMut<AttackP2Timer>, divide: Res<AttackDivideP2>,time: Res<Time>,) 
+{
+    timer.0-= 0.001;
+    if(timer.0<0.0)
+    {
+        if divide.0!=2.0
+        {
+            timer.0=ATTACK_TIMER;
+        }
+        else
+        {
+            timer.0=ATTACK_TIMER/divide.0;
+        }
+    }
+}
+
+
+
 fn win_game(p1: Res<Client1Money>,
     p2: Res<Client2Money>,mut next_state: ResMut<NextState<GameState>>,)
     {
@@ -473,8 +548,26 @@ fn attackDouble(
     client_data: Res<ClientInput>,
     mut p1Powers:ResMut<Player1PowerUp>,
     mut p2Powers:ResMut<Player2PowerUp>,
+    mut adp1: ResMut<AttackDivideP1>,
+    mut adp2: ResMut<AttackDivideP2>,
 )
 {
+    if p1Powers.attackSpeedPowerUp==true
+    {
+        adp1.0=2.0;
+    }
+    else
+    {
+        adp1.0=1.0;
+    }
+    if p2Powers.attackSpeedPowerUp==true
+    {
+        adp2.0=2.0;
+    }
+    else
+    {
+        adp2.0=1.0;
+    }
     if client_data.input != b'Y' {
         return;
     }
@@ -863,7 +956,15 @@ fn setup_game(
     asset_server: Res<AssetServer>,
     mut camera: Single<&mut Transform, With<Camera>>,
     client_data: ResMut<ClientInput>,
+    mut adP1: ResMut<AttackDivideP1>,
+    mut adP2: ResMut<AttackDivideP2>,
+    mut atP1: ResMut<AttackP1Timer>,
+    mut atP2: ResMut<AttackP2Timer>,
 ) {
+    adP1.0=1.0;
+    adP2.0=2.0;
+    atP1.0=ATTACK_TIMER;
+    atP2.0=ATTACK_TIMER;
     /*commands.spawn((
         Sprite {
             image: asset_server.load("Tower_outline.png"),
