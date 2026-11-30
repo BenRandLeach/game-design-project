@@ -9,6 +9,7 @@ use crate::game::Block;
 use crate::game::CurrentlyActive;
 use crate::game::JustDropped;
 use crate::game::Slingshot;
+use crate::game::Cannon;
 use crate::server::ClientInput;
 use crate::server::server_listener;
 use crate::server::stop_input;
@@ -225,11 +226,13 @@ impl Shape {
 //  deterimine the shape of the object 
 // slingshots and blocks get shape: box
 // ammo gets shape: circle
-fn shape(slingshot: bool, ammo: bool, bullet_bill: bool, bank: bool) -> Shape {
+fn shape(slingshot: bool, ammo: bool, bullet_bill: bool, cannon: bool, bank: bool) -> Shape {
     if bank {
         Shape::Box {half_size: block_half_size(true)}
-    } else if slingshot {
+    } else if cannon {
         Shape::Box {half_size: Vec2::new(22.0, 22.0)}
+    } else if slingshot {
+        Shape::Box {half_size: Vec2::new(14.0, 22.0)} 
     } else if ammo {
         Shape::Circle {radius: 12.0}
     } else if bullet_bill {
@@ -259,6 +262,7 @@ struct Body {
     fcoeff: f32,
     ammo: bool,
     bullet_bill: bool,
+    cannon: bool,
     touched: bool,
     is_static: bool,
     shape: Shape,
@@ -580,6 +584,7 @@ pub fn simulate(
             Has<Slingshot>,
             Has<Ammo>,
             Has<BulletBill>,
+            Has<Cannon>,
             Has<StaticBody>,
             Has<BankBlock>,
         ),
@@ -589,11 +594,11 @@ pub fn simulate(
     let mut exploded = Vec::new();
     let mut bodies: Vec<Body> = query
         .iter()
-        .map(|(entity, block, _sprite, transform, velocity, ang_vel, slingshot, ammo, bullet_bill, is_static, bank)| {
+        .map(|(entity, block, _sprite, transform, velocity, ang_vel, slingshot, ammo, bullet_bill, cannon, is_static, bank)| {
             let body_shape = if is_static {
                 Shape::Box {half_size: Vec2::new(128.0, 10.0)}
             } else {
-                shape(slingshot, ammo, bullet_bill, bank)
+                shape(slingshot, ammo, bullet_bill, cannon, bank)
             };
             Body {
                 entity,
@@ -607,6 +612,7 @@ pub fn simulate(
                 fcoeff: block.fcoeff,
                 ammo,
                 bullet_bill,
+                cannon,
                 touched: false,
             }
         }).collect();
@@ -649,7 +655,7 @@ pub fn simulate(
 
     explode(explosion_position, &mut bodies, 150.0, 350.0);
 
-    if let Ok((_, _, mut sprite, _, _, _, _, _, _, _, _)) =
+    if let Ok((_, _, mut sprite, _, _, _, _, _, _, _, _, _)) =
     query.get_mut(bb_entity)
 {
     sprite.image = asset_server.load("MPExplosion1.png");
@@ -677,7 +683,7 @@ commands.entity(bb_entity).insert(ExplosionAnimation {
     }
 
     for body in &bodies {
-        let Ok((_, _, _, mut transform, mut velocity, mut ang_vel, _, _, _, _, _)) = query.get_mut(body.entity)
+        let Ok((_, _, _, mut transform, mut velocity, mut ang_vel, _, _, _, _, _, _)) = query.get_mut(body.entity)
         else {
             continue;
         };

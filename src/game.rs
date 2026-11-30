@@ -53,6 +53,9 @@ pub struct Block {
 pub struct Slingshot;
 
 #[derive(Component)]
+pub struct Cannon;
+
+#[derive(Component)]
 pub struct Stone;
 
 // Marks a bank block: heavier, square, and earns its owner money every second
@@ -126,6 +129,9 @@ impl Default for SelectedBlock {
         }
     }
 }
+#[derive(Resource)]
+struct WinScreenTimer(Timer);
+
 #[derive(Resource, Default)]
 pub struct ShopOpen(pub bool);
 
@@ -138,18 +144,23 @@ impl Plugin for GamePlugin {
         app.add_systems(Startup, load_game)
             .add_systems(OnEnter(GameState::Game), setup_game)
             .add_systems(OnEnter(GameState::Game), (reset_money, spawn_money_ui))
+            .add_systems(Update, scroll_camera.run_if(in_state(GameState::Game)))
             .add_systems(OnEnter(GameState::Game), start_music)
             .add_systems(Update, game_mess_listener)
             .add_systems(Update, swap_to_credits.run_if(in_state(GameState::Game)))
             .add_systems(Update, update_money_ui.run_if(in_state(GameState::Game)))
             .add_systems(Update, win_game.run_if(in_state(GameState::Game)))
+            .add_systems(OnEnter(GameState::WinScreen), start_win_timer)
+            .add_systems(Update, credits_after_win.run_if(in_state(GameState::WinScreen)))
             .add_systems(
                 FixedUpdate,
                 (
                     apply_selection,
                     spawn_block,
+                    spawn_cannon,
                     spawn_slingshot,
-                    launch_cannonball,
+                    launch_bb,
+                    launch_pebble,
                     moneyDouble,
                     mute_music, // with k
                 )
@@ -334,7 +345,7 @@ fn spawn_block(
                 image: asset_server.load("MPCannon.png"),
                 ..default()
             },
-            Slingshot,
+            Cannon,
             Block {
                 mass: 1.0,
                 angular_velocity: 0.0,
@@ -369,6 +380,7 @@ fn spawn_block(
         BlockKind::Bank => "Bank_Block.png",
         BlockKind::Stone => "StoneBlock.png",
         BlockKind::Slingshot => "slingshot.png",
+        BlockKind::Cannon => "Cannon.png",
         _ => "MPWoodB.png",
     };
 
@@ -541,7 +553,8 @@ fn shop_click(
         let _ = c.send(byte);
     }
 }
-fn spawn_slingshot(
+
+fn spawn_cannon(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     client_data: Res<ClientInput>,
@@ -561,6 +574,44 @@ fn spawn_slingshot(
             image: asset_server.load("MPCannon.png"),
             ..default()
         },
+        Cannon,
+        Block {
+            mass: 1.0,
+            angular_velocity: 0.0,
+            inertia: 0.0,
+            playerNum: player,
+            fcoeff: 0.75,
+            rotated: false,
+        },
+        BlockId(id),
+        JustDropped,
+        Velocity::default(),
+        AngularVelocity(0.),
+        side,
+        Transform::from_xyz(side.base_center(), 275., 2.),
+    ));
+}
+
+fn spawn_slingshot(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    client_data: Res<ClientInput>,
+    mut next_id: ResMut<NextBlockId>,
+) {
+    if client_data.input != b'O' {
+        return;
+    }
+    let player = client_data.player;
+    let Some(side) = Side::for_player(player) else {
+        return;
+    };
+    let id = next_id.0;
+    next_id.0 += 1;
+    commands.spawn((
+        Sprite {
+            image: asset_server.load("slingshot.png"),
+            ..default()
+        },
         Slingshot,
         Block {
             mass: 1.0,
@@ -578,15 +629,15 @@ fn spawn_slingshot(
         Transform::from_xyz(side.base_center(), 275., 2.),
     ));
 }
-//fn launch_cannonball
-fn launch_bb(
+
+fn launch_pebble(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
 ) {
-    if client_data.input != b'?' {
+    if client_data.input != b'L' {
         return;
     }
     let player = client_data.player;
@@ -619,11 +670,11 @@ fn launch_bb(
         ));
     }
 }
-//fn launch_bb
-fn launch_cannonball(
+
+fn launch_bb(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
+    cannons: Query<(&Transform, &Side, &Block), With<Cannon>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
 ) {
@@ -634,7 +685,7 @@ fn launch_cannonball(
     let player = client_data.player;
 
     // Only the shooter's own cannons fire
-    for (transform, side, _) in slingshots.iter()
+    for (transform, side, _) in cannons.iter()
         .filter(|(_, _, b)| b.playerNum == player)
     {
         let direction = if *side == Side::Left { 1.0 } else { -1.0 };
@@ -679,7 +730,26 @@ fn reset_money(mut p1: ResMut<Player1Money>, mut p2: ResMut<Player2Money>) {
     p1.money = STARTING_MONEY;
     p2.money = STARTING_MONEY;
 }
+fn scroll_camera(
+    mut camera: Single<&mut Transform, With<Camera>>,
+    time: Res<Time>,
+) {
+    const SCROLL_SPEED: f32 = 1.0; 
+    camera.translation.y += SCROLL_SPEED * time.delta_secs();
+}
+fn start_win_timer(mut commands: Commands) {
+    commands.insert_resource(WinScreenTimer(Timer::from_seconds(15.0, TimerMode::Once)));
+}
 
+fn credits_after_win(
+    time: Res<Time>,
+    mut timer: ResMut<WinScreenTimer>,
+    mut next_state: ResMut<NextState<GameState>>,
+) {
+    if timer.0.tick(time.delta()).just_finished() {
+        next_state.set(GameState::Credits);
+    }
+}
 fn setup_game(
     mut commands: Commands,
 

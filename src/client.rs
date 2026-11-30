@@ -258,6 +258,14 @@ fn do_send_button(
             },
             None => String::from("Not connected, enter IP on the start screen"),
         };
+    } else if keyboard_input.just_pressed(KeyCode::KeyL) {
+        status.0 = match &client {
+            Some(c) => match c.socket.send_to(b"L", c.serv_addy) {
+                Ok(n) => format!("sent {n} bytes"),
+                Err(e) => format!("failure to send : {e}"),
+            },
+            None => String::from("Not connected, enter IP on the start screen"),
+        };
     } else if keyboard_input.just_pressed(KeyCode::KeyM) {
         status.0 = match &client {
             Some(c) => match c.socket.send_to(b"M", c.serv_addy) {
@@ -274,6 +282,14 @@ fn do_send_button(
             },
             None => String::from("Not connected, enter IP on the start screen"),
         };
+    } else if keyboard_input.just_pressed(KeyCode::KeyO) {
+        status.0 = match &client {
+            Some(c) => match c.socket.send_to(b"O", c.serv_addy) {
+                Ok(n) => format!("sent {n} bytes"),
+                Err(e) => format!("failure to send : {e}"),
+            },
+            None => String::from("Not connected, enter IP on the start screen"),
+        }; 
     }
 }
 
@@ -422,6 +438,7 @@ pub fn client_listener(
                             3 => ("cannonball2.png", Some(crate::game::CANNONBALL_SPRITE_SIZE)),
                             4 => ("StoneBlock.png",None),
                             5 => ("MPBulletBill.png", None),
+                            6 => ("slingshot.png", None),
                             _ => ("MPWoodB.png", None),
                         };
                         commands.spawn((
