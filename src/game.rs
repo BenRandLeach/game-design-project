@@ -193,7 +193,14 @@ impl Plugin for GamePlugin {
                 OnExit(GameState::Game),
                 crate::startscreen::despawn_with::<Block>,
             )
-            .add_systems(OnExit(GameState::Game), crate::startscreen::despawn_with::<BackgroundMusic>)
+            .add_systems(
+                OnExit(GameState::Game), 
+                crate::startscreen::despawn_with::<BackgroundMusic>
+            )
+                        .add_systems(
+                OnExit(GameState::Game), 
+                start_outro_music,
+            )
             .add_systems(Update, shop_click.run_if(in_state(GameState::Game)))
             //.add_systems(Update, move_blocks.run_if(in_state(GameState::Game)))
             //.add_systems(Update, simulate_lag.run_if(in_state(GameState::Game)))
