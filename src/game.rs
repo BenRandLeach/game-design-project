@@ -159,7 +159,6 @@ impl Plugin for GamePlugin {
             .add_systems(Update, update_money_ui.run_if(in_state(GameState::Game)))
             .add_systems(Update, win_game.run_if(in_state(GameState::Game)))
             .add_systems(OnEnter(GameState::WinScreen), start_win_timer)
-            .add_systems(OnEnter(GameState::WinScreen), crate::startscreen::despawn_with::<BackgroundMusic>)
             .add_systems(Update, credits_after_win.run_if(in_state(GameState::WinScreen)))
             .add_systems(Update, start_outro_music.run_if(in_state(GameState::WinScreen)))
             .add_systems(
@@ -194,6 +193,7 @@ impl Plugin for GamePlugin {
                 OnExit(GameState::Game),
                 crate::startscreen::despawn_with::<Block>,
             )
+            .add_systems(OnExit(GameState::Game), crate::startscreen::despawn_with::<BackgroundMusic>)
             .add_systems(Update, shop_click.run_if(in_state(GameState::Game)))
             //.add_systems(Update, move_blocks.run_if(in_state(GameState::Game)))
             //.add_systems(Update, simulate_lag.run_if(in_state(GameState::Game)))
