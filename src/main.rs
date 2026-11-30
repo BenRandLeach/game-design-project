@@ -7,6 +7,7 @@ mod physics;
 mod server;
 mod side;
 mod startscreen;
+mod winscreen;
 
 const TITLE: &str = "Tower Balance";
 const WIN_W: f32 = 1280.;
@@ -30,6 +31,7 @@ enum GameState {
     StartScreen,
     Credits,
     Game,
+    WinScreen,
 }
 
 fn main() {
@@ -52,6 +54,7 @@ fn main() {
         .add_systems(OnEnter(GameState::StartScreen), log_state_change)
         .add_systems(OnEnter(GameState::Credits), log_state_change)
         .add_systems(OnEnter(GameState::Game), log_state_change)
+        .add_systems(OnEnter(GameState::WinScreen), log_state_change)
         // Add all subsystems
         .add_plugins((
             startscreen::StartScreenPlugin,
@@ -61,6 +64,7 @@ fn main() {
             server::ServerPlugin,
             client::ClientPlugin,
             side::SidePlugin,
+            winscreen::WinScreenPlugin,
         ))
         .init_resource::<server::ClientInput>()
         .init_resource::<client::ServerInput>()
