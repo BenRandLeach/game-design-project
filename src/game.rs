@@ -138,20 +138,30 @@ pub struct ShopOpen(pub bool);
 #[derive(Component)]
 pub struct BackgroundMusic;
 
+#[derive(Component)]
+pub struct IntroMusic;
+
+#[derive(Component)]
+pub struct OutroMusic;
+
 pub struct GamePlugin;
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, load_game)
-            .add_systems(OnEnter(GameState::Game), setup_game)
+            .add_systems(Startup, start_intro_music)
+            .add_systems( OnEnter(GameState::Game),setup_game)
             .add_systems(OnEnter(GameState::Game), (reset_money, spawn_money_ui))
+            .add_systems(OnEnter(GameState::Game), crate::startscreen::despawn_with::<IntroMusic>)
             .add_systems(Update, scroll_camera.run_if(in_state(GameState::Game)))
-            .add_systems(OnEnter(GameState::Game), start_music)
+            .add_systems(OnEnter(GameState::Game), start_bg_music)
             .add_systems(Update, game_mess_listener)
             .add_systems(Update, swap_to_credits.run_if(in_state(GameState::Game)))
             .add_systems(Update, update_money_ui.run_if(in_state(GameState::Game)))
             .add_systems(Update, win_game.run_if(in_state(GameState::Game)))
             .add_systems(OnEnter(GameState::WinScreen), start_win_timer)
+            .add_systems(OnEnter(GameState::WinScreen), crate::startscreen::despawn_with::<BackgroundMusic>)
             .add_systems(Update, credits_after_win.run_if(in_state(GameState::WinScreen)))
+            .add_systems(Update, start_outro_music.run_if(in_state(GameState::WinScreen)))
             .add_systems(
                 FixedUpdate,
                 (
@@ -816,11 +826,27 @@ fn setup_game(
 //     camera.translation.x = 0.;
 // }
 
-fn start_music(mut commands: Commands, asset_server: Res<AssetServer>) {
+fn start_bg_music(mut commands: Commands, asset_server: Res<AssetServer>) {
     commands.spawn((
         AudioPlayer::new(asset_server.load("game_soundtrack.ogg")),
         PlaybackSettings::LOOP,
         BackgroundMusic,
+    ));
+}
+
+fn start_intro_music(mut commands: Commands, asset_server: Res<AssetServer>) {
+    commands.spawn((
+        AudioPlayer::new(asset_server.load("intro_theme_cut.ogg")),
+        PlaybackSettings::LOOP,
+        IntroMusic,
+    ));
+}
+
+fn start_outro_music(mut commands: Commands, asset_server: Res<AssetServer>) {
+    commands.spawn((
+        AudioPlayer::new(asset_server.load("outro_track_cut.ogg")),
+        PlaybackSettings::LOOP,
+        OutroMusic,
     ));
 }
 
