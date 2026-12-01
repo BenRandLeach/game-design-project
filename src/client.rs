@@ -1,4 +1,4 @@
-use crate::GameState;
+use crate::{GameState, server};
 
 use crate::game::BlockId;
 use crate::server::{IsHost, server_listener};
@@ -34,6 +34,12 @@ pub struct MyHeldBlock{
 }
 #[derive(Resource)]
 pub struct PredictionOn(pub bool);
+
+#[derive(Resource, Default)]
+pub struct PendRotat{
+    pub target: Option<Quat>,
+    pub since: f32, //rollback
+}
 
 const MOVE_SPEED: f32 = 5.0;
 impl ClientSocket {
@@ -72,6 +78,9 @@ impl Plugin for ClientPlugin {
             .add_systems(Update, toggle_pred)
             .add_systems(FixedUpdate, predict_block.after(client_listener).run_if(resource_exists::<ClientSocket>.and_then(not(resource_exists::<IsHost>)),
         ))
+            .init_resource::<PendRotat>()
+            .add_systems(Update, predict_rotation.run_if(resource_exists::<ClientSocket>.and_then(not(resource_exists::<IsHost>))
+            ),)
             .add_systems(
                 FixedUpdate,
                 despawn_stale_copies.after(client_listener).run_if(
@@ -301,6 +310,7 @@ pub fn client_listener(
     asset_server: Res<AssetServer>,
     mut me: ResMut<MyPlayer>,
     prediction: Res<PredictionOn>,
+    mut pending: ResMut<PendRotat>,
     mut blocks: Query<(
     Entity,
     &BlockId,
@@ -311,6 +321,7 @@ pub fn client_listener(
     )>,
     mut p1: ResMut<Client1Money>,
     mut p2: ResMut<Client2Money>,
+    mut wind: ResMut<crate::wind::ClientWind>,
     is_host: Option<Res<IsHost>>,
     time: Res<Time>,
 ) {
@@ -350,6 +361,8 @@ pub fn client_listener(
                         me.0 = num;
                         println!("i am player {num}");
                     }
+                }else if let Some(direction) = crate::wind::parse_wind(&buf[..n]) {
+                    wind.0 = direction;
                 }else if first_byte.is_ascii_digit() {
                     // On the host, these entities are the server's real bodies: never overwrite them
                     if is_host.is_some() {
@@ -401,7 +414,19 @@ pub fn client_listener(
                             transform.translation.x = x;
                            }
                             transform.translation.y = y;
-                            transform.rotation = Quat::from_rotation_z(rot);
+                           // transform.rotation = Quat::from_rotation_z(rot);
+                           let server_rot = Quat::from_rotation_z(rot);
+                           match pending.target{
+                            Some(target) if mine_and_held && prediction.0 => {
+                                if server_rot.angle_between(target) < 0.05{
+                                    pending.target = None;
+                                    transform.rotation = server_rot;
+                                    println!("rotation confirmed by server");
+                                }
+
+                            }
+                            _=> transform.rotation = server_rot,
+                           }
 
                             if mine_and_held{
                                 commands.entity(entity).insert(MyHeldBlock {bank: kind == 1});
@@ -505,4 +530,43 @@ fn predict_block(keyboard: Res<ButtonInput<KeyCode>>, prediction: Res<Prediction
     let min_x = side.base_left() + half_width;
     let max_x = side.base_right() - half_width;
     transform.translation.x = transform.translation.x.clamp(min_x, max_x)
+}
+
+fn is_sideways(rotation: Quat)-> bool{
+    let angle = rotation.to_euler(EulerRot::XYZ).2;
+    (angle.abs() - std::f32::consts::FRAC_PI_2).abs()<0.1
+}
+fn predict_rotation(keyboard: Res<ButtonInput<KeyCode>>, prediction: Res<PredictionOn>, me: Res<MyPlayer>, time: Res<Time>, mut pending: ResMut<PendRotat>, mut my_block: Query<(&mut Transform, &MyHeldBlock)>){
+    if !prediction.0 {
+        pending.target = None;
+        return ;
+    }
+    let Ok((mut transform, held)) = my_block.single_mut() else{
+        pending.target = None;
+        return;
+    };
+    let Some(side) = Side::for_player(me.0) else{
+        return;
+    };
+    let r_was_sent = keyboard.just_pressed(KeyCode::KeyR)
+    && !keyboard.just_pressed(KeyCode::KeyB)
+    && !keyboard.just_pressed(KeyCode::KeyG)
+    && !keyboard.pressed(KeyCode::KeyS)
+    && !keyboard.pressed(KeyCode::KeyT)
+    && !keyboard.pressed(KeyCode::KeyY);
+    if !r_was_sent{
+        return;
+    }
+    let curr = pending.target.unwrap_or(transform.rotation);
+
+    let half = crate::physics::block_half_size(held.bank);
+    let new_half_w = if is_sideways(curr) {half.x} else{half.y};
+    let x = transform.translation.x;
+if x< side.base_left() + new_half_w || x > side.base_right() - new_half_w {return;}
+
+let target = curr * Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+transform.rotation = target;
+pending.target = Some(target);
+pending.since = time.elapsed_secs();
+println!("predicted rotation waitign for server");
 }

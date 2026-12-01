@@ -151,6 +151,10 @@ impl ServerSocket {
             client_addy: None,
         }
     }
+
+    pub fn send_to(&self, bytes: &[u8], addr: SocketAddr) -> std::io::Result<usize> {
+        self.socket.send_to(bytes, addr)
+    }
 }
 
 fn turnOffP1MoneyPower(mut p1Power:ResMut<Player1PowerUp>)
@@ -247,7 +251,7 @@ fn bank_income(
     }
 }
 
-fn check_if_players_exist(
+pub fn check_if_players_exist(
     mut player1: Res<Player1Address>,
     mut player2: Res<Player2Address>,
 ) -> bool {

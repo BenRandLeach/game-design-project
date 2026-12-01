@@ -7,6 +7,7 @@ mod physics;
 mod server;
 mod side;
 mod startscreen;
+mod wind;
 mod winscreen;
 
 const TITLE: &str = "Tower Balance";
@@ -65,6 +66,7 @@ fn main() {
             client::ClientPlugin,
             side::SidePlugin,
             winscreen::WinScreenPlugin,
+            wind::WindPlugin,
         ))
         .init_resource::<server::ClientInput>()
         .init_resource::<client::ServerInput>()
