@@ -157,6 +157,12 @@ pub struct IntroMusic;
 #[derive(Component)]
 pub struct OutroMusic;
 
+#[derive(Component)]
+pub struct WoodSound;
+
+#[derive(Component)]
+pub struct StoneSound;
+
 pub struct GamePlugin;
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
@@ -1053,5 +1059,24 @@ fn mute_music(keys: Res<ButtonInput<KeyCode>>, music: Query<&AudioSink, With<Bac
         if let Ok(sink) = music.single() { // if music was successfully retrieved from query
             sink.toggle_playback();
         }
+    }
+}
+
+fn block_drop_sound(
+    mut commands: Commands, 
+    asset_server: Res<AssetServer>,
+    mut dropped: RemovedComponents<BeingPlaced>,
+    blocks: Query<(), With<Block>>,
+) {
+    for entity in dropped.read() {
+        if blocks.get(entity).is_err() {
+            continue;
+        }
+        
+        commands.spawn((
+            AudioPlayer::new(asset_server.load("wood_block_sound.ogg")),
+            PlaybackSettings::ONCE,
+            WoodSound,
+        ));
     }
 }
