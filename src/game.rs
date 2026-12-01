@@ -179,7 +179,13 @@ impl Plugin for GamePlugin {
             .add_systems(Update, win_game.run_if(in_state(GameState::Game)))
             .add_systems(OnEnter(GameState::WinScreen), start_win_timer)
             .add_systems(Update, credits_after_win.run_if(in_state(GameState::WinScreen)))
-            .add_systems(Update, start_outro_music.run_if(in_state(GameState::WinScreen)))
+            .add_systems(
+                Update,
+                 win_sound.run_if(in_state(GameState::WinScreen)))
+            .add_systems(
+                Update,
+                (block_drop_sound, bullet_sound, slingshot_sound).run_if(in_state(GameState::Game)),
+            )
             .add_systems(
                 FixedUpdate,
                 (
@@ -1054,6 +1060,13 @@ fn start_outro_music(mut commands: Commands, asset_server: Res<AssetServer>) {
     ));
 }
 
+fn win_sound(mut commands: Commands, asset_server: Res<AssetServer>) {
+    commands.spawn((
+        AudioPlayer::new(asset_server.load("win_sound.ogg")),
+        PlaybackSettings::DESPAWN,
+    ));
+}
+
 fn mute_music(keys: Res<ButtonInput<KeyCode>>, music: Query<&AudioSink, With<BackgroundMusic>>) {
     if(keys.just_pressed(KeyCode::KeyK)) {
         if let Ok(sink) = music.single() { // if music was successfully retrieved from query
@@ -1072,11 +1085,37 @@ fn block_drop_sound(
         if blocks.get(entity).is_err() {
             continue;
         }
-        
+
         commands.spawn((
             AudioPlayer::new(asset_server.load("wood_block_sound.ogg")),
-            PlaybackSettings::ONCE,
+            PlaybackSettings::DESPAWN,
             WoodSound,
         ));
     }
+}
+
+fn bullet_sound(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    launched: Query<(), Or<(Added<Ammo>, Added<BulletBill>)>>,
+) {
+    for n in &launched {
+        commands.spawn((
+            AudioPlayer::new(asset_server.load("explosion_sound.ogg")),
+            PlaybackSettings::DESPAWN,
+        ));
+    }
+}
+
+fn slingshot_sound(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    launched: Query<(), Or<(Added<Ammo>, Added<Slingshot>)>>,
+) {
+    for n in &launched {
+        commands.spawn((
+            AudioPlayer::new(asset_server.load("slinshot_launch_sound.ogg")),
+            PlaybackSettings::DESPAWN,
+        ));
+    }   
 }
