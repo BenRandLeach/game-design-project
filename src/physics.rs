@@ -14,6 +14,7 @@ use crate::server::ClientInput;
 use crate::server::server_listener;
 use crate::server::stop_input;
 use crate::side::Side;
+use crate::wind::Wind;
 use crate::{GameState, WIN_H, WIN_W};
 use bevy::input::mouse::MouseButton::Right;
 use bevy::math::bounding::{Aabb2d, BoundingVolume, IntersectsVolume};
@@ -555,7 +556,7 @@ fn solve_positions(overlaps: &[Overlap], bodies: &mut [Body]) {
 }
 
 // Semi-implicit Euler: update velocity first, then move using the new velocity.
-fn integrate_velocity(body: &mut Body, dt: f32) {
+fn integrate_velocity(body: &mut Body, wind: &Wind, dt: f32) {
     if body.is_static {
         return;
     }
@@ -563,6 +564,7 @@ fn integrate_velocity(body: &mut Body, dt: f32) {
     if !body.bullet_bill {
         body.velocity.y += GRAVITY * dt;
     }
+    body.velocity.x += wind.force(body.bullet_bill) * body.inv_mass * dt;
 
     body.transform.translation += (body.velocity * dt).extend(0.0);
     body.transform.rotate_z(body.ang_vel * dt);
@@ -570,6 +572,7 @@ fn integrate_velocity(body: &mut Body, dt: f32) {
 
 pub fn simulate(
     time: Res<Time>,
+    wind: Res<Wind>,
     asset_server: Res<AssetServer>,
     mut commands: Commands,
     mut cache: Local<ContactCache>,
@@ -622,7 +625,7 @@ pub fn simulate(
     let mut overlaps = Vec::new();
     for _ in 0..SUBSTEPS {
         for body in &mut bodies {
-            integrate_velocity(body, dt);
+            integrate_velocity(body, &wind, dt);
         }
         contacts.clear();
         overlaps.clear();
@@ -959,6 +962,7 @@ mod tests {
     fn world_and_schedule() -> (World, Schedule) {
         let mut world = World::new();
         world.insert_resource(Time::<()>::default());
+        world.insert_resource(Wind::default());
         let mut schedule = Schedule::default();
         schedule.add_systems((simulate, remove_lost_entities).chain());
         (world, schedule)

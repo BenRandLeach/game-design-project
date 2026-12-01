@@ -311,6 +311,7 @@ pub fn client_listener(
     )>,
     mut p1: ResMut<Client1Money>,
     mut p2: ResMut<Client2Money>,
+    mut wind: ResMut<crate::wind::ClientWind>,
     is_host: Option<Res<IsHost>>,
     time: Res<Time>,
 ) {
@@ -350,6 +351,8 @@ pub fn client_listener(
                         me.0 = num;
                         println!("i am player {num}");
                     }
+                }else if let Some(direction) = crate::wind::parse_wind(&buf[..n]) {
+                    wind.0 = direction;
                 }else if first_byte.is_ascii_digit() {
                     // On the host, these entities are the server's real bodies: never overwrite them
                     if is_host.is_some() {
