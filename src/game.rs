@@ -179,7 +179,7 @@ impl Plugin for GamePlugin {
                 Update,
                 (block_drop_sound, bullet_sound, slingshot_sound).run_if(in_state(GameState::Game)),
             )
-            .add_systems(Update, mute_music)// with k
+            .add_systems(Update, mute_music)// with m
             .add_systems(
                 FixedUpdate,
                 (
@@ -1028,7 +1028,7 @@ fn mute_music(
     keys: Res<ButtonInput<KeyCode>>,   
     music: Query<&AudioSink, Or<(With<BackgroundMusic>, With<IntroMusic>, With<OutroMusic>)>>,
 ) {
-    if(keys.just_pressed(KeyCode::KeyK)) {
+    if(keys.just_pressed(KeyCode::KeyM)) {
         for sink in &music {
             sink.toggle_playback();
         }
