@@ -157,12 +157,6 @@ pub struct IntroMusic;
 #[derive(Component)]
 pub struct OutroMusic;
 
-#[derive(Component)]
-pub struct WoodSound;
-
-#[derive(Component)]
-pub struct StoneSound;
-
 pub struct GamePlugin;
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
@@ -180,13 +174,12 @@ impl Plugin for GamePlugin {
             .add_systems(Update, win_game.run_if(in_state(GameState::Game)))
             .add_systems(OnEnter(GameState::WinScreen), start_win_timer)
             .add_systems(Update, credits_after_win.run_if(in_state(GameState::WinScreen)))
-            .add_systems(
-                Update,
-                 win_sound.run_if(in_state(GameState::WinScreen)))
+            .add_systems(OnEnter(GameState::WinScreen), win_sound)
             .add_systems(
                 Update,
                 (block_drop_sound, bullet_sound, slingshot_sound).run_if(in_state(GameState::Game)),
             )
+            .add_systems(Update, mute_music)// with k
             .add_systems(
                 FixedUpdate,
                 (
@@ -195,7 +188,6 @@ impl Plugin for GamePlugin {
                     //spawn_cannon,
                     spawn_slingshot,
                     moneyDouble,
-                    mute_music, // with k
                 )
                     .chain() // apply_selection first, so spawn_block sees the updated slot
                     .after(crate::server::server_listener)
@@ -1032,9 +1024,12 @@ fn win_sound(mut commands: Commands, asset_server: Res<AssetServer>) {
     ));
 }
 
-fn mute_music(keys: Res<ButtonInput<KeyCode>>, music: Query<&AudioSink, With<BackgroundMusic>>) {
+fn mute_music(
+    keys: Res<ButtonInput<KeyCode>>,   
+    music: Query<&AudioSink, Or<(With<BackgroundMusic>, With<IntroMusic>, With<OutroMusic>)>>,
+) {
     if(keys.just_pressed(KeyCode::KeyK)) {
-        if let Ok(sink) = music.single() { // if music was successfully retrieved from query
+        for sink in &music {
             sink.toggle_playback();
         }
     }
@@ -1045,25 +1040,31 @@ fn block_drop_sound(
     mut commands: Commands, 
     asset_server: Res<AssetServer>,
     mut dropped: RemovedComponents<BeingPlaced>,
-    blocks: Query<(), With<Block>>,
+    blocks: Query<Has<Stone>, With<Block>>,
 ) {
     for entity in dropped.read() {
-        if blocks.get(entity).is_err() {
-            continue;
+        match blocks.get(entity) { // get if block is stone
+            Ok(true) => {
+                commands.spawn((
+                    AudioPlayer::new(asset_server.load("stone_block_sound.ogg")),
+                    PlaybackSettings::DESPAWN,
+                ));
+            }
+            Ok(false) => {
+                commands.spawn((
+                    AudioPlayer::new(asset_server.load("wood_block_sound.ogg")),
+                    PlaybackSettings::DESPAWN,
+                ));
+            }
+            Err(_) => {}
         }
-
-        commands.spawn((
-            AudioPlayer::new(asset_server.load("wood_block_sound.ogg")),
-            PlaybackSettings::DESPAWN,
-            WoodSound,
-        ));
     }
 }
 
 fn bullet_sound(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    launched: Query<(), Or<(Added<Ammo>, Added<BulletBill>)>>,
+    launched: Query<(), Added<BulletBill>>,
 ) {
     for n in &launched {
         commands.spawn((
@@ -1076,11 +1077,11 @@ fn bullet_sound(
 fn slingshot_sound(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    launched: Query<(), Or<(Added<Ammo>, Added<Slingshot>)>>,
+    launched: Query<(), Added<Ammo>>,
 ) {
     for n in &launched {
         commands.spawn((
-            AudioPlayer::new(asset_server.load("slinshot_launch_sound.ogg")),
+            AudioPlayer::new(asset_server.load("sligshot_launch_sound.ogg")),
             PlaybackSettings::DESPAWN,
         ));
     }   
