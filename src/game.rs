@@ -467,6 +467,32 @@ fn spawn_block(
         ));
         return;
     }
+    if kind == BlockKind::Slingshot {
+        let id = next_id.0;
+        next_id.0 += 1;
+        commands.spawn((
+            Sprite {
+                image: asset_server.load("slingshot.png"),
+                ..default()
+            },
+            Slingshot,
+            Block {
+                mass: 1.0,
+                angular_velocity: 0.0,
+                inertia: 0.0,
+                playerNum: player,
+                fcoeff: 0.75,
+                rotated: false,
+            },
+            BlockId(id),
+            JustDropped,
+            Velocity::default(),
+            AngularVelocity(0.),
+            side,
+            Transform::from_xyz(side.base_center(), 275., 2.),
+        ));
+        return;
+    }
 
     let is_bank = kind == BlockKind::Bank;
     
