@@ -153,6 +153,19 @@ pub fn connect(commands: &mut Commands, text: &str) -> String {
     };
     socket.set_nonblocking(true).ok();
     commands.insert_resource(ClientSocket { socket, serv_addy });
+
+    // Every copy grabs port 7777 at startup and calls itself host. If the typed IP
+    // isn't this computer, we're joining someone else, so stop being a host;
+    // otherwise the block positions the real host sends get ignored.
+    // Binding to an IP only works if it belongs to this machine.
+    let ip_is_mine = serv_addy.ip().is_loopback()
+        || UdpSocket::bind(SocketAddr::new(serv_addy.ip(), 0)).is_ok();
+    if !ip_is_mine {
+        commands.remove_resource::<crate::server::ServerSocket>();
+        commands.remove_resource::<IsHost>();
+        println!("joining {serv_addy}, not the host");
+    }
+
     format!("Ready to talk to {serv_addy}")
 }
 //draws the send button and status line

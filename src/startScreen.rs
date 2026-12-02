@@ -73,7 +73,7 @@ fn spawn_IP_Text(mut commands: Commands, asset_server: Res<AssetServer>) {
 
     let text_instructions = commands
         .spawn((
-            Text::new("Tab to select the box\nType the host's IP and press Enter to connect\nThe host doesn't need to type anything"),
+            Text::new("Tab to select the box\nType the host's IP and press Enter to connect\nThe host doesn't need to type anything (or can type its own IP)"),
             TextFont {
                 
                 font_size: FontSize::Px(25.0),
