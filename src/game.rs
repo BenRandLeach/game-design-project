@@ -697,6 +697,7 @@ fn spawn_cannon(
     let Some(side) = Side::for_player(player) else {
         return;
     };
+    
     let id = next_id.0;
     next_id.0 += 1;
     commands.spawn((
@@ -908,7 +909,7 @@ fn launch_pebbleP2(
 fn launch_bbP2(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
-    cannons: Query<(&Transform, &Side, &Block), With<Cannon>>,
+    mut cannons: Query<(&Transform, &mut Sprite, &Side, &Block), With<Cannon>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
 ) {
@@ -916,8 +917,8 @@ fn launch_bbP2(
     let player = 2;
 
     // Only the shooter's own cannons fire
-    for (transform, side, _) in cannons.iter()
-        .filter(|(_, _, b)| b.playerNum == player)
+    for (transform, mut sprite, side, _) in cannons.iter_mut()
+        .filter(|(_, _, _, b)| b.playerNum == player)
     {
         let direction = if *side == Side::Left { 1.0 } else { -1.0 };
         let launch_vel = Vec2::new(200.0 * direction, 0.0);
@@ -925,9 +926,14 @@ fn launch_bbP2(
         let id = next_id.0;
         next_id.0 += 1;
 
+        if *side == Side::Right {
+            sprite.flip_x = true;
+        }
+
         commands.spawn((
             Sprite {
                 image: asset_server.load("MPBulletBill.png"),
+                flip_x: *side == Side::Right,
                 ..default()
             },
             BulletBill,
