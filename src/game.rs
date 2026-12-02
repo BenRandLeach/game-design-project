@@ -157,12 +157,6 @@ pub struct IntroMusic;
 #[derive(Component)]
 pub struct OutroMusic;
 
-#[derive(Component)]
-pub struct WoodSound;
-
-#[derive(Component)]
-pub struct StoneSound;
-
 pub struct GamePlugin;
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
@@ -174,21 +168,26 @@ impl Plugin for GamePlugin {
             .add_systems(Update, scroll_camera.run_if(in_state(GameState::Game)))
             .add_systems(OnEnter(GameState::Game), start_bg_music)
             .add_systems(Update, game_mess_listener)
+            .add_systems(FixedUpdate, attackDouble)
             .add_systems(Update, swap_to_credits.run_if(in_state(GameState::Game)))
             .add_systems(Update, update_money_ui.run_if(in_state(GameState::Game)))
             .add_systems(Update, win_game.run_if(in_state(GameState::Game)))
             .add_systems(OnEnter(GameState::WinScreen), start_win_timer)
             .add_systems(Update, credits_after_win.run_if(in_state(GameState::WinScreen)))
-            .add_systems(Update, start_outro_music.run_if(in_state(GameState::WinScreen)))
+            .add_systems(OnEnter(GameState::WinScreen), win_sound)
+            .add_systems(
+                Update,
+                (block_drop_sound, bullet_sound, slingshot_sound).run_if(in_state(GameState::Game)),
+            )
+            .add_systems(Update, mute_music)// with m
             .add_systems(
                 FixedUpdate,
                 (
                     apply_selection,
                     spawn_block,
-                    spawn_cannon,
+                    //spawn_cannon,
                     spawn_slingshot,
                     moneyDouble,
-                    mute_music, // with k
                 )
                     .chain() // apply_selection first, so spawn_block sees the updated slot
                     .after(crate::server::server_listener)
@@ -203,7 +202,7 @@ impl Plugin for GamePlugin {
                 .after(crate::client::client_listener)
                 .before(crate::physics::fast_fall)
                 .run_if(in_state(GameState::Game))
-                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(5))),)
+                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(5)).and_then(not(time_check_p1))))
             )
             .add_systems(FixedUpdate,(launch_pebbleP2,launch_bbP2)
                 .chain() // apply_selection first, so spawn_block sees the updated slot
@@ -211,10 +210,24 @@ impl Plugin for GamePlugin {
                 .after(crate::client::client_listener)
                 .before(crate::physics::fast_fall)
                 .run_if(in_state(GameState::Game))
-                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(5))),)
+                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs(5)).and_then(not(time_check_p2))))
             )
-            .add_systems(FixedUpdate,time_attack_p1.run_if(in_state(GameState::Game)))
-            .add_systems(FixedUpdate,time_attack_p2.run_if(in_state(GameState::Game)))
+            .add_systems(FixedUpdate,(launch_pebbleP1,launch_bbP1)
+                .chain() // apply_selection first, so spawn_block sees the updated slot
+                .after(crate::server::server_listener)
+                .after(crate::client::client_listener)
+                .before(crate::physics::fast_fall)
+                .run_if(in_state(GameState::Game))
+                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs_f32(2.5)).and_then(time_check_p1)))
+            )
+            .add_systems(FixedUpdate,(launch_pebbleP2,launch_bbP2)
+                .chain() // apply_selection first, so spawn_block sees the updated slot
+                .after(crate::server::server_listener)
+                .after(crate::client::client_listener)
+                .before(crate::physics::fast_fall)
+                .run_if(in_state(GameState::Game))
+                .run_if(resource_exists::<IsHost>.and_then(on_timer(Duration::from_secs_f32(2.5)).and_then(time_check_p2)),)
+            )
             .add_systems(Update, toggle_shop.run_if(in_state(GameState::Game)))
             .add_systems(
                 OnExit(GameState::Game),
@@ -255,65 +268,33 @@ fn simulate_lag() {
 }
 */
 
-fn time_check_p1(timer: Res<AttackP1Timer>)->bool
+fn time_check_p1(power:Res<Player1PowerUp>)->bool
 {
-    if(timer.0<0.015)
+    if power.attackSpeedPowerUp==true
+    {
+        //print!("True");
+        return true;
+    }
+    //print!("False");
+    return false;
+}
+
+fn time_check_p2(power:Res<Player2PowerUp>)->bool
+{
+    if power.attackSpeedPowerUp==true
     {
         return true;
     }
     return false;
 }
 
-fn time_check_p2(timer: Res<AttackP1Timer>)->bool
-{
-    if(timer.0<0.015)
-    {
-        return true;
-    }
-    return false;
-}
-
-fn time_attack_p1(mut timer: ResMut<AttackP1Timer>, divide: Res<AttackDivideP1>,time: Res<Time>,) 
-{
-    timer.0-= 0.001;
-    if(timer.0<0.0)
-    {
-        if divide.0!=2.0
-        {
-            timer.0=ATTACK_TIMER;
-        }
-        else
-        {
-            timer.0=ATTACK_TIMER/divide.0;
-        }
-        
-    }
-
-
-}
-
-fn time_attack_p2(mut timer: ResMut<AttackP2Timer>, divide: Res<AttackDivideP2>,time: Res<Time>,) 
-{
-    timer.0-= 0.001;
-    if(timer.0<0.0)
-    {
-        if divide.0!=2.0
-        {
-            timer.0=ATTACK_TIMER;
-        }
-        else
-        {
-            timer.0=ATTACK_TIMER/divide.0;
-        }
-    }
-}
 
 
 
 fn win_game(p1: Res<Client1Money>,
     p2: Res<Client2Money>,mut next_state: ResMut<NextState<GameState>>,)
     {
-        if p1.money>110 || p2.money>110
+        if p1.money>400 || p2.money>400
         {
             next_state.set(GameState::WinScreen);
         }
@@ -554,26 +535,8 @@ fn attackDouble(
     client_data: Res<ClientInput>,
     mut p1Powers:ResMut<Player1PowerUp>,
     mut p2Powers:ResMut<Player2PowerUp>,
-    mut adp1: ResMut<AttackDivideP1>,
-    mut adp2: ResMut<AttackDivideP2>,
 )
 {
-    if p1Powers.attackSpeedPowerUp==true
-    {
-        adp1.0=2.0;
-    }
-    else
-    {
-        adp1.0=1.0;
-    }
-    if p2Powers.attackSpeedPowerUp==true
-    {
-        adp2.0=2.0;
-    }
-    else
-    {
-        adp2.0=1.0;
-    }
     if client_data.input != b'Y' {
         return;
     }
@@ -1054,29 +1017,72 @@ fn start_outro_music(mut commands: Commands, asset_server: Res<AssetServer>) {
     ));
 }
 
-fn mute_music(keys: Res<ButtonInput<KeyCode>>, music: Query<&AudioSink, With<BackgroundMusic>>) {
-    if(keys.just_pressed(KeyCode::KeyK)) {
-        if let Ok(sink) = music.single() { // if music was successfully retrieved from query
+fn win_sound(mut commands: Commands, asset_server: Res<AssetServer>) {
+    commands.spawn((
+        AudioPlayer::new(asset_server.load("win_sound.ogg")),
+        PlaybackSettings::DESPAWN,
+    ));
+}
+
+fn mute_music(
+    keys: Res<ButtonInput<KeyCode>>,   
+    music: Query<&AudioSink, Or<(With<BackgroundMusic>, With<IntroMusic>, With<OutroMusic>)>>,
+) {
+    if(keys.just_pressed(KeyCode::KeyM)) {
+        for sink in &music {
             sink.toggle_playback();
         }
     }
+    
 }
 
 fn block_drop_sound(
     mut commands: Commands, 
     asset_server: Res<AssetServer>,
     mut dropped: RemovedComponents<BeingPlaced>,
-    blocks: Query<(), With<Block>>,
+    blocks: Query<Has<Stone>, With<Block>>,
 ) {
     for entity in dropped.read() {
-        if blocks.get(entity).is_err() {
-            continue;
+        match blocks.get(entity) { // get if block is stone
+            Ok(true) => {
+                commands.spawn((
+                    AudioPlayer::new(asset_server.load("stone_block_sound.ogg")),
+                    PlaybackSettings::DESPAWN,
+                ));
+            }
+            Ok(false) => {
+                commands.spawn((
+                    AudioPlayer::new(asset_server.load("wood_block_sound.ogg")),
+                    PlaybackSettings::DESPAWN,
+                ));
+            }
+            Err(_) => {}
         }
-        
+    }
+}
+
+fn bullet_sound(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    launched: Query<(), Added<BulletBill>>,
+) {
+    for n in &launched {
         commands.spawn((
-            AudioPlayer::new(asset_server.load("wood_block_sound.ogg")),
-            PlaybackSettings::ONCE,
-            WoodSound,
+            AudioPlayer::new(asset_server.load("explosion_sound.ogg")),
+            PlaybackSettings::DESPAWN,
         ));
     }
+}
+
+fn slingshot_sound(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    launched: Query<(), Added<Ammo>>,
+) {
+    for n in &launched {
+        commands.spawn((
+            AudioPlayer::new(asset_server.load("slingshot_lauch_sound.ogg")),
+            PlaybackSettings::DESPAWN,
+        ));
+    }   
 }

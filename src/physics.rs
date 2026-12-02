@@ -267,6 +267,12 @@ struct Body {
     touched: bool,
     is_static: bool,
     shape: Shape,
+    owner: u8, // Player number, 0 for nobody
+}
+
+// Bullet bills fly through everything their own player owns
+fn ignores(a: &Body, b: &Body) -> bool {
+    (a.bullet_bill || b.bullet_bill) && a.owner != 0 && a.owner == b.owner
 }
 
 // A single point where two bodies touch. The normal points from a to b.
@@ -404,6 +410,9 @@ fn find_body_contacts(
 ) {
     for i in 0..bodies.len() {
         for j in (i + 1)..bodies.len() {
+            if ignores(&bodies[i], &bodies[j]) {
+                continue;
+            }
             match (bodies[i].shape, bodies[j].shape) {
                 // box-box collision
                 (Shape::Box {half_size: h1}, Shape::Box {half_size: h2}) => {
@@ -617,6 +626,7 @@ pub fn simulate(
                 bullet_bill,
                 cannon,
                 touched: false,
+                owner: block.playerNum,
             }
         }).collect();
 
@@ -656,7 +666,8 @@ pub fn simulate(
     let explosion_position =
     bodies[bb_index].transform.translation.truncate();
 
-    explode(explosion_position, &mut bodies, 150.0, 350.0);
+    let owner = bodies[bb_index].owner;
+    explode(explosion_position, owner, &mut bodies, 150.0, 350.0);
 
     if let Ok((_, _, mut sprite, _, _, _, _, _, _, _, _, _)) =
     query.get_mut(bb_entity)
@@ -811,12 +822,14 @@ pub fn rotate_block(
 
 fn explode(
     position: Vec2,
+    owner: u8,
     bodies: &mut [Body],
     radius: f32,
     strength: f32,
 ) {
     for body in bodies.iter_mut() {
-        if body.bullet_bill || body.ammo || body.is_static {
+        // The blast only pushes the other player's blocks
+        if body.bullet_bill || body.ammo || body.is_static || (owner != 0 && body.owner == owner) {
             continue;
         }
 
@@ -1409,5 +1422,103 @@ mod tests {
             angle(&world, held).abs() < 0.01,
             "stale R rotated the next block"
         );
+    }
+}
+
+#[cfg(test)]
+mod bullet_bill_tests {
+    use super::*;
+    use crate::wind::Wind;
+    use std::time::Duration;
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_resource::<Wind>();
+        app
+    }
+
+    fn body(app: &mut App, owner: u8, x: f32, vel: Vec2) -> Entity {
+        app.world_mut()
+            .spawn((
+                Sprite::default(),
+                Block {
+                    mass: 1.0,
+                    angular_velocity: 0.0,
+                    inertia: 0.0,
+                    fcoeff: 0.25,
+                    playerNum: owner,
+                    rotated: false,
+                },
+                Velocity(vel),
+                AngularVelocity(0.0),
+                Transform::from_xyz(x, 200.0, 1.0),
+            ))
+            .id()
+    }
+
+    fn bullet_bill(app: &mut App, owner: u8) -> Entity {
+        let bill = body(app, owner, 0.0, Vec2::new(600.0, 0.0));
+        app.world_mut().entity_mut(bill).insert(BulletBill);
+        bill
+    }
+
+    fn run(app: &mut App, ticks: u32) {
+        let mut schedule = Schedule::default();
+        schedule.add_systems(simulate);
+        for _ in 0..ticks {
+            app.world_mut()
+                .resource_mut::<Time>()
+                .advance_by(Duration::from_secs_f64(1.0 / 64.0));
+            schedule.run(app.world_mut());
+        }
+    }
+
+    fn exploded(app: &App, bill: Entity) -> bool {
+        app.world().get::<ExplosionAnimation>(bill).is_some()
+    }
+
+    #[test]
+    fn flies_through_its_own_blocks() {
+        for kind in [None, Some("cannon"), Some("slingshot")] {
+            let mut app = app();
+            let bill = bullet_bill(&mut app, 1);
+            let own = body(&mut app, 1, 60.0, Vec2::ZERO);
+            match kind {
+                Some("cannon") => drop(app.world_mut().entity_mut(own).insert(Cannon)),
+                Some("slingshot") => drop(app.world_mut().entity_mut(own).insert(Slingshot)),
+                _ => {}
+            }
+            run(&mut app, 16);
+            let v = app.world().get::<Velocity>(bill).unwrap().0;
+            assert!(!exploded(&app, bill), "{kind:?}: hit its own block");
+            assert_eq!(v, Vec2::new(600.0, 0.0), "{kind:?}: slowed down");
+            assert_eq!(app.world().get::<Velocity>(own).unwrap().x, 0.0);
+        }
+    }
+
+    #[test]
+    fn hits_the_other_players_blocks() {
+        let mut app = app();
+        let bill = bullet_bill(&mut app, 1);
+        let theirs = body(&mut app, 2, 60.0, Vec2::ZERO);
+        run(&mut app, 16);
+        assert!(exploded(&app, bill));
+        assert!(app.world().get::<Velocity>(theirs).unwrap().x > 50.0);
+    }
+
+    #[test]
+    fn explosion_spares_the_shooters_blocks() {
+        let mut app = app();
+        let bill = bullet_bill(&mut app, 1);
+        let theirs = body(&mut app, 2, 100.0, Vec2::ZERO);
+        // Close behind the blast, would be thrown back if it counted
+        let own = body(&mut app, 1, 0.0, Vec2::ZERO);
+        app.world_mut().get_mut::<Transform>(own).unwrap().translation.y = 260.0;
+        run(&mut app, 16);
+        assert!(exploded(&app, bill));
+        assert!(app.world().get::<Velocity>(theirs).unwrap().x > 50.0);
+        assert_eq!(app.world().get::<Velocity>(own).unwrap().x, 0.0);
     }
 }
