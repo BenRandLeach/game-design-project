@@ -1081,7 +1081,7 @@ fn slingshot_sound(
 ) {
     for n in &launched {
         commands.spawn((
-            AudioPlayer::new(asset_server.load("sligshot_lauch_sound.ogg")),
+            AudioPlayer::new(asset_server.load("slingshot_lauch_sound.ogg")),
             PlaybackSettings::DESPAWN,
         ));
     }   
