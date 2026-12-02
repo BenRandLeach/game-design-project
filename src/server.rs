@@ -333,8 +333,15 @@ pub fn server_listener(
                     0
                 };
                 // Held keys (A/D/S) arrive every frame; one queued copy per player is enough
-                let held = matches!(key, b'A' | b'D' | b'S');
-                if player != 0 && key != b'Q' && !(held && input.queue.contains(&(key, player))) {
+                //let held = matches!(key, b'A' | b'D' | b'S');
+                //if player != 0 && key != b'Q' && !(held && input.queue.contains(&(key, player))) {
+                let copys = input.queue.iter().filter(|q| **q ==(key, player)).count();
+                let limit = match key {
+                    b'A' | b'D' => 3,
+                    b'S' => 1,
+                    _ => usize::MAX,
+                };
+                if player != 0 && key != b'Q' && copys <limit{
                     input.queue.push_back((key, player));
                 }
                 if let Some(addr) = player1.0 {

@@ -42,6 +42,14 @@ pub struct PendRotat{
 }
 
 const MOVE_SPEED: f32 = 5.0;
+const SETTLE_SECS: f32 = 0.15;
+const SNAP_DIST: f32 = 80.0; //a gap bigger that this is a mistake
+const SYNC_RATE: f32 = 0.2;
+const ROTAT_CONF_SECS : f32 = 0.3;
+
+#[derive(Resource, Default)]
+pub struct LastMoveTime(pub f32);
+
 impl ClientSocket {
     pub fn send(&self, bytes: &[u8]) -> std::io::Result<usize> {
         self.socket.send_to(bytes, self.serv_addy)
@@ -81,6 +89,8 @@ impl Plugin for ClientPlugin {
             .init_resource::<PendRotat>()
             .add_systems(Update, predict_rotation.run_if(resource_exists::<ClientSocket>.and_then(not(resource_exists::<IsHost>))
             ),)
+            .init_resource::<LastMoveTime>()
+            .add_systems(FixedUpdate, send_move_keys.run_if(resource_exists::<ClientSocket>))
             .add_systems(
                 FixedUpdate,
                 despawn_stale_copies.after(client_listener).run_if(
@@ -251,22 +261,7 @@ fn do_send_button(
             },
             None => String::from("Not connected, enter IP on the start screen"),
         };
-    } else if keyboard_input.pressed(KeyCode::KeyA) {
-        status.0 = match &client {
-            Some(c) => match c.socket.send_to(b"A", c.serv_addy) {
-                Ok(n) => format!("sent {n} bytes"),
-                Err(e) => format!("failure to send : {e}"),
-            },
-            None => String::from("Not connected, enter IP on the start screen"),
-        };
-    } else if keyboard_input.pressed(KeyCode::KeyD) {
-        status.0 = match &client {
-            Some(c) => match c.socket.send_to(b"D", c.serv_addy) {
-                Ok(n) => format!("sent {n} bytes"),
-                Err(e) => format!("failure to send : {e}"),
-            },
-            None => String::from("Not connected, enter IP on the start screen"),
-        };
+    
     } else if keyboard_input.just_pressed(KeyCode::KeyL) {
         status.0 = match &client {
             Some(c) => match c.socket.send_to(b"L", c.serv_addy) {
@@ -311,6 +306,7 @@ pub fn client_listener(
     mut me: ResMut<MyPlayer>,
     prediction: Res<PredictionOn>,
     mut pending: ResMut<PendRotat>,
+    last_move: Res<LastMoveTime>,
     mut blocks: Query<(
     Entity,
     &BlockId,
@@ -407,9 +403,21 @@ pub fn client_listener(
                     for (entity, bid, mut transform, mut sprite, seen, has_animation) in &mut blocks {
                         if bid.0 == id {
                            if mine_and_held && prediction.0{
-                            if(transform.translation.x - x).abs()> 0.01{
-                                println!("predicted x: {:.1} server x: {:.1}", transform.translation.x, x);
+                            let gap = x -transform.translation.x;
+                            let settled = now - last_move.0 > SETTLE_SECS;
+
+                            if gap.abs() > SNAP_DIST{
+                                transform.translation.x = x;
+                                println!("rollback: snapped{:.1}px to server x {:.1}", gap, x);
+
+                            }else if settled && gap.abs() > 0.01{
+                                let step = gap * SYNC_RATE;
+                                    if step.abs() < 0.5{
+                                        transform.translation.x = x;
+                                }else{transform.translation.x += step; }
+                                println!("syncing to server: off by {:.1}px", gap);
                             }
+
                            }else{
                             transform.translation.x = x;
                            }
@@ -422,6 +430,10 @@ pub fn client_listener(
                                     pending.target = None;
                                     transform.rotation = server_rot;
                                     println!("rotation confirmed by server");
+                                }else if now - pending.since > ROTAT_CONF_SECS{
+                                    pending.target = None;
+                                    transform.rotation = server_rot;
+                                    println!("rollback:server rejected rotation, undoing");
                                 }
 
                             }
@@ -501,7 +513,7 @@ fn toggle_pred(keyboard: Res<ButtonInput<KeyCode>>, mut prediction: ResMut<Predi
     }
 }
 
-fn predict_block(keyboard: Res<ButtonInput<KeyCode>>, prediction: Res<PredictionOn>, me: Res<MyPlayer>, mut my_block: Query<(&mut Transform, &MyHeldBlock)>,){
+fn predict_block(keyboard: Res<ButtonInput<KeyCode>>, prediction: Res<PredictionOn>, me: Res<MyPlayer>, mut my_block: Query<(&mut Transform, &MyHeldBlock)>, time:Res<Time>, mut last_move: ResMut<LastMoveTime>,){
     if !prediction.0{
         return;
     }
@@ -522,6 +534,9 @@ fn predict_block(keyboard: Res<ButtonInput<KeyCode>>, prediction: Res<Prediction
         0.
     };
     transform.translation.x += dir * MOVE_SPEED;
+    if dir!= 0.{
+        last_move.0 = time.elapsed_secs();
+    }
 
     let half = crate::physics::block_half_size(held.bank);
     let angle = transform.rotation.to_euler(EulerRot::XYZ).2;
@@ -569,4 +584,17 @@ transform.rotation = target;
 pending.target = Some(target);
 pending.since = time.elapsed_secs();
 println!("predicted rotation waitign for server");
+}
+fn send_move_keys(keyboard: Res<ButtonInput<KeyCode>>, client: Res<ClientSocket>){
+    if keyboard.pressed(KeyCode::KeyS)||keyboard.pressed(KeyCode::KeyT) || keyboard.pressed(KeyCode::KeyY){
+        return;
+    }
+    let key: &[u8] = if keyboard.pressed(KeyCode::KeyA){
+        b"A"
+    }else if keyboard.pressed(KeyCode::KeyD){
+        b"D"
+    }else{
+        return;
+    };
+    let _ = client.send(key);
 }
