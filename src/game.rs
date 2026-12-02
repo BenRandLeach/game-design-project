@@ -53,6 +53,15 @@ pub struct Block {
 #[derive(Component)]
 pub struct Slingshot;
 
+#[derive(Resource)]
+pub struct LaunchAngle(pub f32);
+
+impl Default for LaunchAngle {
+    fn default() -> Self {
+        Self(32.0) 
+    }
+}
+
 #[derive(Component)]
 pub struct Cannon;
 
@@ -160,6 +169,7 @@ pub struct OutroMusic;
 pub struct GamePlugin;
 impl Plugin for GamePlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<LaunchAngle>();
         app.add_systems(Startup, load_game)
             .add_systems(Startup, start_intro_music)
             .add_systems( OnEnter(GameState::Game),setup_game)
@@ -187,6 +197,7 @@ impl Plugin for GamePlugin {
                     spawn_block,
                     //spawn_cannon,
                     spawn_slingshot,
+                    change_launch_angle,
                     moneyDouble,
                 )
                     .chain() // apply_selection first, so spawn_block sees the updated slot
@@ -723,19 +734,38 @@ fn spawn_slingshot(
     ));
 }
 
+fn change_launch_angle(
+    client_data: Res<ClientInput>,
+    mut angle: ResMut<LaunchAngle>,
+) {
+    if client_data.input == b'I' {
+        angle.0 = (angle.0 + 5.0).clamp(0.0, 90.0);
+    }
+
+    if client_data.input == b'J' {
+        angle.0 = (angle.0 - 5.0).clamp(0.0, 90.0);
+    }
+}
+
 fn launch_pebbleP1(
     mut commands: Commands,
     asset_server: Res<AssetServer>,
     slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
+    mut angle: ResMut<LaunchAngle>,
 ) {
 
     let player = 1;
     // Only the shooter's own cannons fire
     for (transform, side, _) in slingshots.iter().filter(|(_, _, b)| b.playerNum == player) {
         let direction = if *side == Side::Left { 1.0 } else { -1.0 };
-        let launch_vel = Vec2::new(LAUNCH_SPEED.x * direction, LAUNCH_SPEED.y);
+        let radians = angle.0.to_radians();
+        let horizontal_multiplier = 1.0 + (angle.0 / 90.0) * 0.3;
+        let launch_vel = Vec2::new(
+            LAUNCH_SPEED.length() * radians.cos() * horizontal_multiplier * direction,
+            LAUNCH_SPEED.length() * radians.sin(),
+        );
         let position = transform.translation + Vec3::X * MUZZLE_OFFSET * direction;
         let id = next_id.0;
         next_id.0 += 1;
@@ -810,13 +840,19 @@ fn launch_pebbleP2(
     slingshots: Query<(&Transform, &Side, &Block), With<Slingshot>>,
     client_data: Res<ClientInput>,
     mut next_id: ResMut<NextBlockId>,
+    mut angle: ResMut<LaunchAngle>,
 ) {
 
     let player = 2;
     // Only the shooter's own cannons fire
     for (transform, side, _) in slingshots.iter().filter(|(_, _, b)| b.playerNum == player) {
         let direction = if *side == Side::Left { 1.0 } else { -1.0 };
-        let launch_vel = Vec2::new(LAUNCH_SPEED.x * direction, LAUNCH_SPEED.y);
+        let radians = angle.0.to_radians();
+        let horizontal_multiplier = 1.0 + (angle.0 / 90.0) * 0.3;
+        let launch_vel = Vec2::new(
+            LAUNCH_SPEED.length() * radians.cos() * horizontal_multiplier * direction,
+            LAUNCH_SPEED.length() * radians.sin(),
+        );
         let position = transform.translation + Vec3::X * MUZZLE_OFFSET * direction;
         let id = next_id.0;
         next_id.0 += 1;

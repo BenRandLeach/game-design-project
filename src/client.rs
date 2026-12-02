@@ -262,6 +262,22 @@ fn do_send_button(
             None => String::from("Not connected, enter IP on the start screen"),
         };
     
+    } else if keyboard_input.just_pressed(KeyCode::KeyI) {
+        status.0 = match &client {
+            Some(c) => match c.socket.send_to(b"I", c.serv_addy) {
+                Ok(n) => format!("sent {n} bytes"),
+                Err(e) => format!("failure to send : {e}"),
+            },
+            None => String::from("Not connected, enter IP on the start screen"),
+        };
+    } else if keyboard_input.just_pressed(KeyCode::KeyJ) {
+        status.0 = match &client {
+            Some(c) => match c.socket.send_to(b"J", c.serv_addy) {
+                Ok(n) => format!("sent {n} bytes"),
+                Err(e) => format!("failure to send : {e}"),
+            },
+            None => String::from("Not connected, enter IP on the start screen"),
+        };
     } else if keyboard_input.just_pressed(KeyCode::KeyL) {
         status.0 = match &client {
             Some(c) => match c.socket.send_to(b"L", c.serv_addy) {
